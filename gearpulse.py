@@ -148,11 +148,14 @@ def _read_batteries_windows() -> DeviceMap:
         if not battery_raw:
             continue
 
-        # DEVPROP_TYPE_UINT32 = 0x07; byte-valued properties use the first byte.
-        if battery_type == 0x07 and len(battery_raw) >= 4:
+        # DEVPKEY_Device_BatteryLevel is normally DEVPROP_TYPE_BYTE (0x03).
+        # Accept UINT32 (0x07) too for drivers that expose the same value that way.
+        if battery_type == 0x03 and len(battery_raw) >= 1:
+            level = battery_raw[0]
+        elif battery_type == 0x07 and len(battery_raw) >= 4:
             level = struct.unpack_from("<I", battery_raw)[0]
         else:
-            level = battery_raw[0]
+            continue
 
         if not 0 <= level <= 100:
             continue
