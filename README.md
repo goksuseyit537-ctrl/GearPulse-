@@ -10,10 +10,11 @@ A lightweight desktop companion that shows Bluetooth controller and headset batt
 
 ## Features
 
-- Battery dashboard for supported Bluetooth devices.
-- Controller, headset, and general-device icons.
+- No dashboard or regular app window; GearPulse runs in the Windows system tray or macOS menu bar.
+- A battery icon shows the lowest battery level reported by a supported Bluetooth device.
+- Hover over the icon to see detected device names and battery levels.
+- Tray/menu-bar actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
-- System-tray / menu-bar icon with the lowest reported battery level.
 - Background checks every two minutes to keep resource usage low.
 - No analytics or account required. GearPulse does not send device data over the internet.
 
@@ -26,7 +27,7 @@ On the Releases page, download the file for your system:
 - **Windows:** `GearPulse.exe`
 - **macOS:** `GearPulse-macOS.zip`
 
-If the files are not visible yet, wait a few minutes while GitHub builds them. You can also download the source code using **Code → Download ZIP** on this page; running from source requires Python 3.12 or newer.
+If the files are not visible yet, wait a few minutes while GitHub builds them. You can also download the source code using **Code → Download ZIP** on this page; running from source requires Python 3.10 or newer.
 
 ## Quick start
 
@@ -34,18 +35,20 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 
 1. Download `GearPulse.exe` from Releases.
 2. Open the file. Windows may show a SmartScreen warning because the app is not code-signed.
-3. Connect your controller or headset over Bluetooth.
-4. GearPulse opens its dashboard and adds an icon near the clock.
-5. Close the dashboard window to keep GearPulse running in the system tray. Use **Quit GearPulse** in the tray menu to exit.
+3. GearPulse starts in the notification area next to the clock; it does not open a dashboard.
+4. If you do not see the icon, click the small `^` arrow by the clock and look for the GearPulse battery icon.
+5. Hover over the icon to see device names and levels. Right-click it to refresh or quit.
 
 ### macOS
 
 1. Download and unzip `GearPulse-macOS.zip`.
 2. Move `GearPulse.app` to Applications and open it.
-3. Connect a supported Bluetooth device.
-4. Open the dashboard from the menu-bar icon.
+3. GearPulse runs in the menu bar without opening a dashboard.
+4. Hover over the icon for battery information; use its menu to refresh or quit.
 
 The macOS battery reader depends on the information reported by `system_profiler`. Not every device exposes its battery level.
+
+The tray icon displays the lowest battery level among devices that report one. Its hover text lists detected device names and levels.
 
 ## Battery colors
 
@@ -64,7 +67,7 @@ The macOS battery reader depends on the information reported by `system_profiler
 
 ## Run from source
 
-Requires Python 3.12 or newer.
+Requires Python 3.10 or newer.
 
 ```bash
 python -m pip install -r requirements.txt
