@@ -1,41 +1,31 @@
 name: Build GearPulse downloads
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/build.yml"
+      - "gearpulse.py"
+      - "requirements.txt"
+      - "tests/**"
+      - "assets/GearPulse.svg"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build.yml"
+      - "gearpulse.py"
+      - "requirements.txt"
+      - "tests/**"
+      - "assets/GearPulse.svg"
   release:
     types: [published]
-  push:
-    paths:
-      - ".github/release-v1.3.0"
-      - "gearpulse.py"
-      - "assets/GearPulse.svg"
-      - ".github/workflows/build.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  prepare_release:
-    name: Create GearPulse v1.3.0 release
-    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.modified, '.github/release-v1.3.0') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Publish v1.3.0
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create v1.3.0
-          --repo "$GITHUB_REPOSITORY"
-          --target "$GITHUB_SHA"
-          --title "GearPulse v1.3.0"
-          --notes "Separate controller and headset tray icons, with an individual colored battery indicator for each detected device."
-
   build:
     name: Build on ${{ matrix.os }}
-    needs: prepare_release
-    if: ${{ always() && (needs.prepare_release.result == 'success' || needs.prepare_release.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -87,6 +77,13 @@ jobs:
         if: runner.os == 'Windows'
         run: pyinstaller --clean --noconfirm --onefile --windowed --name GearPulse --icon=assets/GearPulse.ico gearpulse.py
 
+      - name: Upload Windows build artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GearPulse-windows
+          path: dist/GearPulse.exe
+
       - name: Create macOS application icon
         if: runner.os == 'macOS'
         run: |
@@ -109,16 +106,29 @@ jobs:
           pyinstaller --clean --noconfirm --windowed --name GearPulse --icon=assets/GearPulse.icns gearpulse.py
           ditto -c -k --keepParent dist/GearPulse.app GearPulse-macOS.zip
 
-      - name: Upload Windows download
-        if: runner.os == 'Windows'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || 'v1.3.0' }}
-        run: gh release upload "$env:TAG" dist/GearPulse.exe --clobber
-
-      - name: Upload macOS download
+      - name: Upload macOS build artifact
         if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GearPulse-macOS
+          path: GearPulse-macOS.zip
+
+  publish:
+    name: Attach builds to release
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download platform builds
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Upload release downloads
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || 'v1.3.0' }}
-        run: gh release upload "$TAG" GearPulse-macOS.zip --clobber
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" release-assets/* --clobber

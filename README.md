@@ -12,7 +12,7 @@ A lightweight desktop companion that detects Bluetooth devices, including phones
 
 - No dashboard or regular app window; GearPulse runs in the Windows system tray or macOS menu bar.
 - Windows shows a separate tray icon for every detected Bluetooth device, including phones, headphones, controllers, and other devices; devices without a readable battery value remain visible.
-- Hover over a Windows device icon to see its name, battery percentage (when available), and device counts. On macOS, the menu-bar tooltip lists detected devices, their battery values when available, and the total device/battery-report counts.
+- The Windows icon shows the device's battery percentage when available; hover to see its name and device counts. On macOS, the menu-bar tooltip lists detected devices, battery values when available, and device/battery-report counts.
 - Tray/menu-bar actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
 - Background checks every two minutes to keep resource usage low.
@@ -48,7 +48,7 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 
 The macOS battery reader depends on the information reported by `system_profiler`. Not every device exposes its battery level.
 
-On Windows, GearPulse displays one icon per detected Bluetooth device, with a colored charge bar when a battery percentage is available. Devices without a readable percentage remain visible and are marked as having no battery value in the tooltip. On macOS, the menu bar shows the device with the lowest reported battery level (or a neutral icon if none report one), and the tooltip lists all detected devices and counts.
+On Windows, GearPulse displays one icon per detected Bluetooth device, with its battery percentage overlaid on the icon and a colored charge bar when available. Devices without a readable percentage remain visible and are marked as having no battery value in the tooltip. On macOS, the menu bar shows the device with the lowest reported battery level (or a neutral icon if none report one), and the tooltip lists all detected devices and counts.
 
 ## Battery colors
 
@@ -61,6 +61,7 @@ On Windows, GearPulse displays one icon per detected Bluetooth device, with a co
 ## Compatibility notes
 
 - GearPulse reads battery levels reported by the operating system. It cannot retrieve a percentage that the device or operating system does not provide.
+- GearPulse does not actively scan for BLE advertisements; it lists present Bluetooth device nodes from Windows Configuration Manager and connected devices from macOS System Profiler. Devices not exposed by the operating system will not appear.
 - Bluetooth devices are the main target. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
 - Device names are used only to label devices in the app. The app does not upload them.
 - The macOS version needs testing on real Macs and may show fewer devices than Windows.

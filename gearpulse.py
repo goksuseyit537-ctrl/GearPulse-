@@ -328,6 +328,26 @@ def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
         if right > p(10):
             draw.rounded_rectangle((p(10), p(53), right, p(61)), radius=p(3), fill=color)
 
+    if level is not None:
+        value = str(max(0, min(100, int(level))))
+        font_size = 30
+        font = _load_font(font_size * scale)
+        while font_size > 16:
+            bounds = draw.textbbox((0, 0), value, font=font, stroke_width=p(1))
+            if bounds[2] - bounds[0] <= p(52) and bounds[3] - bounds[1] <= p(28):
+                break
+            font_size -= 1
+            font = _load_font(font_size * scale)
+        draw.text(
+            (p(32), p(30)),
+            value,
+            font=font,
+            fill=white,
+            anchor="mm",
+            stroke_width=p(1),
+            stroke_fill=dark,
+        )
+
     return image.resize((64, 64), Image.Resampling.LANCZOS)
 
 def device_icon_key(name: str, kind: str) -> str:
