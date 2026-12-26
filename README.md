@@ -19,12 +19,14 @@ A lightweight desktop companion that shows Bluetooth controller and headset batt
 
 ## Download
 
-Open the **Releases** section of this repository and download the file for your system:
+**[Download the latest version of GearPulse](https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest)**
+
+On the Releases page, download the file for your system:
 
 - **Windows:** `GearPulse.exe`
 - **macOS:** `GearPulse-macOS.zip`
 
-The first release may take a few minutes to build after it is published.
+If the files are not visible yet, wait a few minutes while GitHub builds them. You can also download the source code using **Code → Download ZIP** on this page; running from source requires Python 3.12 or newer.
 
 ## Quick start
 
@@ -73,7 +75,7 @@ On Windows, use PowerShell or Command Prompt in the project folder. On macOS, ru
 
 ## Build downloads
 
-The GitHub Actions workflow in `.github/workflows/build.yml` builds Windows and macOS downloads when a GitHub Release is published. It needs the repository's standard `GITHUB_TOKEN` permission to attach the generated files to that release.
+The GitHub Actions workflow in `.github/workflows/build.yml` builds Windows and macOS downloads when a GitHub Release is published and attaches them to that release.
 
 ## Credits
 
