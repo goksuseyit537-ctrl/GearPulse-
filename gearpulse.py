@@ -132,7 +132,11 @@ def _read_batteries_windows() -> DeviceMap:
 
     devices: DeviceMap = {}
     for device_id in device_ids[:required_chars.value].split("\0"):
-        if not device_id or not device_id.upper().startswith("BTH"):
+        # Windows does not expose every headset battery on a BTH* instance.
+        # Some vendors publish it on a related System/SWD device node instead.
+        # Read the battery property from all present nodes and keep only nodes
+        # that actually expose a valid 0-100 battery value.
+        if not device_id:
             continue
 
         node = wintypes.DWORD(0)
@@ -257,52 +261,40 @@ def _load_font(size: int) -> ImageFont.ImageFont:
 
 
 def make_tray_icon(level: Optional[int] = None) -> Image.Image:
-    """Draw a colored battery gauge and percentage for the system tray."""
-    image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    """Draw a bold, color-filled battery that remains clear at 16x16 pixels."""
+    # Windows scales notification-area icons down to roughly 16x16 pixels.
+    # A dedicated compact design keeps the colored charge fill visible instead
+    # of shrinking a large icon with tiny percentage text.
+    image = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
 
-    safe_level: Optional[int]
+    outline = (245, 248, 252, 255)
+    interior = (37, 43, 53, 255)
+
     if level is None:
-        safe_level = None
-        label = "--"
-        color = (156, 163, 175, 255)  # neutral gray when no reading is available
+        color = (148, 163, 184, 255)  # gray means Windows has no battery value
     else:
-        safe_level = max(0, min(100, int(level)))
-        label = f"{safe_level}%"
-        color = battery_color(safe_level)
+        level = max(0, min(100, int(level)))
+        color = battery_color(level)
 
-    # Battery outline and terminal. The colored fill communicates the level
-    # even when Windows scales the icon down to a small notification-area size.
-    outline = (235, 239, 245, 255)
-    interior = (42, 48, 59, 255)
-    draw.rounded_rectangle((7, 7, 54, 38), radius=5, outline=outline, width=3)
-    draw.rounded_rectangle((55, 16, 60, 29), radius=2, fill=outline)
-    draw.rounded_rectangle((11, 11, 50, 34), radius=3, fill=interior)
+    # Main battery body and positive terminal.
+    draw.rounded_rectangle((2, 6, 26, 26), radius=4, fill=interior, outline=outline, width=2)
+    draw.rounded_rectangle((27, 12, 30, 20), radius=1, fill=outline)
 
-    if safe_level is not None and safe_level > 0:
-        fill_width = max(1, round(37 * safe_level / 100))
-        draw.rounded_rectangle(
-            (13, 13, 13 + fill_width, 32),
-            radius=2,
-            fill=color,
-        )
+    # Inset track. A real percentage fills this from left to right.
+    draw.rounded_rectangle((5, 9, 23, 23), radius=2, fill=(18, 22, 29, 255))
+    if level is not None:
+        fill_width = max(1, round(17 * level / 100)) if level > 0 else 0
+        if fill_width:
+            draw.rounded_rectangle(
+                (6, 10, 5 + fill_width, 22),
+                radius=2,
+                fill=color,
+            )
+    else:
+        # A small neutral marker distinguishes "no reading" from an empty battery.
+        draw.ellipse((12, 14, 16, 18), fill=color)
 
-    # Keep the exact percentage visible in larger/high-DPI tray renderings.
-    font_size = 19 if len(label) >= 4 else 23
-    font = _load_font(font_size)
-    bounds = draw.textbbox((0, 0), label, font=font, stroke_width=0)
-    text_width = bounds[2] - bounds[0]
-    text_height = bounds[3] - bounds[1]
-    text_x = (64 - text_width) / 2 - bounds[0]
-    text_y = 51 - text_height / 2 - bounds[1]
-    draw.text(
-        (text_x, text_y),
-        label,
-        font=font,
-        fill=color,
-        stroke_width=2,
-        stroke_fill=(20, 24, 32, 230),
-    )
     return image
 
 def format_tooltip(devices: DeviceMap) -> str:
@@ -350,7 +342,8 @@ def background_worker(icon: pystray.Icon) -> None:
         try:
             refresh_devices(icon)
         except Exception:
-            # Keep the tray icon quiet and avoid showing a console/error window.
+            # Do not leave a stale charge level visible when a read fails.
+            icon.icon = make_tray_icon()
             icon.title = f"{APP_NAME} - battery information unavailable"
 
         # Sleep most of the time; the tray menu can wake the worker immediately.
