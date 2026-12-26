@@ -11,8 +11,8 @@ A lightweight desktop companion that shows Bluetooth controller and headset batt
 ## Features
 
 - No dashboard or regular app window; GearPulse runs in the Windows system tray or macOS menu bar.
-- A colored battery gauge (green, orange, or red) and percentage show the lowest battery level directly in the Windows system tray or macOS menu bar.
-- Hover over the icon to see detected device names and battery levels.
+- Windows shows a separate colored icon for every connected device: a gamepad for controllers and headphones for headsets, each with its own battery level.
+- Hover over a Windows device icon to see its device name and exact battery percentage. On macOS, the menu-bar icon shows the lowest battery and lists detected devices in its tooltip.
 - Tray/menu-bar actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
 - Background checks every two minutes to keep resource usage low.
@@ -36,8 +36,8 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 1. Download `GearPulse.exe` from Releases.
 2. Open the file. Windows may show a SmartScreen warning because the app is not code-signed.
 3. GearPulse starts in the notification area next to the clock; it does not open a dashboard.
-4. If you do not see the icon, click the small `^` arrow by the clock and look for the GearPulse battery icon.
-5. Hover over the icon to see device names and levels. Right-click it to refresh or quit.
+4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse controller or headset icons.
+5. Hover over an icon to see that device's name and level. Right-click any GearPulse icon to refresh all devices or quit.
 
 ### macOS
 
@@ -48,7 +48,7 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 
 The macOS battery reader depends on the information reported by `system_profiler`. Not every device exposes its battery level.
 
-The tray icon displays the lowest battery level among devices that report one. Its hover text lists detected device names and levels.
+On Windows, GearPulse displays one icon per detected controller or headset, with an independent colored charge bar. Devices that cannot be classified use a generic battery icon. On macOS, the menu bar shows the device with the lowest reported battery level, and the tooltip lists all detected devices.
 
 ## Battery colors
 
