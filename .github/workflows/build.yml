@@ -62,9 +62,22 @@ jobs:
 
       - name: Render high-resolution application icons
         run: |
-          python -m pip install cairosvg pillow
-          python -c "import cairosvg; cairosvg.svg2png(url='assets/GearPulse.svg', write_to='assets/GearPulse.png', output_width=1024, output_height=1024); cairosvg.svg2png(url='assets/GearPulse.svg', write_to='assets/GearPulse-256.png', output_width=256, output_height=256)"
-          python -c "from PIL import Image; im=Image.open('assets/GearPulse-256.png').convert('RGBA'); im.save('assets/GearPulse.ico', format='ICO', sizes=[(16,16),(20,20),(24,24),(32,32),(40,40),(48,48),(64,64),(128,128),(256,256)])"
+          python - <<'PY'
+          from PIL import Image, ImageDraw
+          size = 1024
+          im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+          d = ImageDraw.Draw(im)
+          d.rounded_rectangle((40, 40, 984, 984), radius=220, fill="#0f172a", outline="#475569", width=18)
+          d.line((235, 205, 360, 205, 405, 150, 455, 260, 500, 205, 610, 205), fill="#38bdf8", width=30, joint="curve")
+          d.rounded_rectangle((190, 300, 820, 740), radius=105, fill="#e2e8f0")
+          d.rounded_rectangle((220, 330, 790, 710), radius=78, fill="#1e293b")
+          d.rounded_rectangle((820, 425, 900, 615), radius=34, fill="#e2e8f0")
+          d.rounded_rectangle((250, 360, 660, 680), radius=50, fill="#22c55e")
+          d.polygon([(570,370),(430,545),(535,545),(470,675),(650,490),(545,490)], fill="white")
+          im.save("assets/GearPulse.png")
+          im.resize((256,256), Image.Resampling.LANCZOS).save("assets/GearPulse-256.png")
+          im.save("assets/GearPulse.ico", format="ICO", sizes=[(16,16),(20,20),(24,24),(32,32),(40,40),(48,48),(64,64),(128,128),(256,256)])
+          PY
 
       - name: Build Windows application
         if: runner.os == 'Windows'
@@ -73,8 +86,6 @@ jobs:
       - name: Create macOS application icon
         if: runner.os == 'macOS'
         run: |
-          python -m pip install cairosvg pillow
-          python -c "import cairosvg; cairosvg.svg2png(url='assets/GearPulse.svg', write_to='assets/GearPulse.png', output_width=1024, output_height=1024)"
           sips -s format icns assets/GearPulse.png --out assets/GearPulse.icns
 
       - name: Build macOS application
