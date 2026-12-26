@@ -141,6 +141,12 @@ def _read_batteries_windows() -> DeviceMap:
 
     devices: DeviceMap = {}
     for device_id in device_ids[:required_chars.value].split("\0"):
+        # The Configuration Manager list above contains all present device
+        # nodes. Restrict it to Bluetooth nodes so unrelated USB/system devices
+        # are not incorrectly shown as Bluetooth discoveries.
+        if not device_id.upper().startswith(("BTHENUM\\", "BTHLE\\", "BTH\\")):
+            continue
+
         # Windows does not expose every headset battery on a BTH* instance.
         # Some vendors publish it on a related System/SWD device node instead.
         # Read the battery property from all present nodes and keep only nodes
