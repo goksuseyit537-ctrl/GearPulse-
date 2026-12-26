@@ -4,15 +4,15 @@
 
 **Your gaming gear. Always charged.**
 
-A lightweight desktop companion that shows Bluetooth controller and headset battery levels.
+A lightweight desktop companion that detects Bluetooth devices, including phones, wireless headphones, and controllers, and shows battery levels when the device and operating system expose them.
 
 </div>
 
 ## Features
 
 - No dashboard or regular app window; GearPulse runs in the Windows system tray or macOS menu bar.
-- Windows shows a separate colored icon for every connected device: a gamepad for controllers and headphones for headsets, each with its own battery level.
-- Hover over a Windows device icon to see its device name and exact battery percentage. On macOS, the menu-bar icon shows the lowest battery and lists detected devices in its tooltip.
+- Windows shows a separate tray icon for every detected Bluetooth device, including phones, headphones, controllers, and other devices; devices without a readable battery value remain visible.
+- Hover over a Windows device icon to see its name, battery percentage (when available), and device counts. On macOS, the menu-bar tooltip lists detected devices, their battery values when available, and the total device/battery-report counts.
 - Tray/menu-bar actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
 - Background checks every two minutes to keep resource usage low.
@@ -48,7 +48,7 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 
 The macOS battery reader depends on the information reported by `system_profiler`. Not every device exposes its battery level.
 
-On Windows, GearPulse displays one icon per detected controller or headset, with an independent colored charge bar. Devices that cannot be classified use a generic battery icon. On macOS, the menu bar shows the device with the lowest reported battery level, and the tooltip lists all detected devices.
+On Windows, GearPulse displays one icon per detected Bluetooth device, with a colored charge bar when a battery percentage is available. Devices without a readable percentage remain visible and are marked as having no battery value in the tooltip. On macOS, the menu bar shows the device with the lowest reported battery level (or a neutral icon if none report one), and the tooltip lists all detected devices and counts.
 
 ## Battery colors
 
