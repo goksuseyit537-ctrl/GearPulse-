@@ -328,10 +328,11 @@ def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Op
 
 
 class TrayApp:
-    """Own one separate Windows/macOS tray icon for each detected device."""
+    """Own one separate Windows tray icon per device and one macOS menu-bar icon."""
 
     def __init__(self) -> None:
         self.icons: Dict[str, pystray.Icon] = {}
+        self.single_icon: Optional[pystray.Icon] = None
         self.lock = threading.RLock()
 
     def _menu(self) -> pystray.Menu:
@@ -342,7 +343,32 @@ class TrayApp:
         )
 
     def update(self, devices: DeviceMap, status: Optional[str] = None) -> None:
-        """Create/update/remove a tray icon for every connected device."""
+        """Create/update the correct tray representation for the detected devices."""
+        if sys.platform == "darwin":
+            # macOS has one native menu-bar application loop. Keep one menu-bar
+            # icon there and describe every device in its hover text.
+            if self.single_icon is None:
+                return
+            if status:
+                self.single_icon.icon = make_device_icon(None, "other")
+                self.single_icon.title = f"{APP_NAME} - {status}"[:127]
+            elif not devices:
+                self.single_icon.icon = make_device_icon(None, "other")
+                self.single_icon.title = f"{APP_NAME} - no battery data found"
+            else:
+                lowest_name, (lowest_level, lowest_kind) = min(
+                    devices.items(), key=lambda item: item[1][0]
+                )
+                self.single_icon.icon = make_device_icon(lowest_level, lowest_kind)
+                rows = [
+                    f"{kind.title()}: {name} {level}%"
+                    for name, (level, kind) in devices.items()
+                ]
+                self.single_icon.title = (f"{APP_NAME} | " + " | ".join(rows))[:127]
+            return
+
+        # Windows supports independent notification-area icons. Show one icon
+        # per connected device so controller and headset are visually distinct.
         desired: Dict[str, Tuple[str, Optional[int], str]] = {}
         if status:
             desired["__status__"] = (status, None, "other")
@@ -381,12 +407,20 @@ class TrayApp:
                     menu=self._menu(),
                 )
                 self.icons[key] = icon
-                icon.run_detached()
+                # pystray documents that Windows tray loops may run in threads.
+                threading.Thread(
+                    target=icon.run,
+                    name=f"GearPulseTray-{identifier}",
+                    daemon=True,
+                ).start()
 
     def notify_low_battery(self, name: str, level: int, kind: str) -> None:
-        key = device_icon_key(name, kind)
-        with self.lock:
-            icon = self.icons.get(key)
+        if sys.platform == "darwin":
+            icon = self.single_icon
+        else:
+            key = device_icon_key(name, kind)
+            with self.lock:
+                icon = self.icons.get(key)
         if icon is not None:
             try:
                 icon.notify(f"{name}: {level}%", "GearPulse: low battery")
@@ -403,17 +437,11 @@ class TrayApp:
                 except Exception:
                     pass
             self.icons.clear()
-
-def format_tooltip(devices: DeviceMap) -> str:
-    """Show every detected device and level when the user hovers the icon."""
-    if not devices:
-        return f"{APP_NAME} - no battery data found"
-
-    symbols = {"controller": "Controller", "headset": "Headset", "other": "Device"}
-    rows = [f"{symbols.get(kind, 'Device')} {name}: {level}%"
-            for name, (level, kind) in devices.items()]
-    return (APP_NAME + " | " + " | ".join(rows))[:127]
-
+        if self.single_icon is not None:
+            try:
+                self.single_icon.stop()
+            except Exception:
+                pass
 
 def refresh_devices(app: TrayApp) -> None:
     """Read devices, keep one tray icon per device, and warn on low batteries."""
@@ -460,6 +488,15 @@ def quit_app(_icon, _item) -> None:
 def main() -> None:
     """Start individual device icons directly in the notification area/menu bar."""
     app = TrayApp()
+
+    if sys.platform == "darwin":
+        app.single_icon = pystray.Icon(
+            "gearpulse",
+            make_device_icon(None, "other"),
+            f"{APP_NAME} - starting",
+            menu=app._menu(),
+        )
+
     worker = threading.Thread(
         target=background_worker,
         args=(app,),
@@ -469,9 +506,13 @@ def main() -> None:
     worker.start()
 
     try:
-        # Each pystray icon runs detached; keep the process alive until Quit.
-        while not stop_requested.wait(0.5):
-            pass
+        if sys.platform == "darwin" and app.single_icon is not None:
+            # macOS requires pystray's application loop on the main thread.
+            app.single_icon.run()
+        else:
+            # Each Windows device icon owns its own native tray loop.
+            while not stop_requested.wait(0.5):
+                pass
     finally:
         app.stop()
         worker.join(timeout=2)
