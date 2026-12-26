@@ -11,7 +11,7 @@ A lightweight desktop companion that shows Bluetooth controller and headset batt
 ## Features
 
 - No dashboard or regular app window; GearPulse runs in the Windows system tray or macOS menu bar.
-- A battery icon shows the lowest battery level reported by a supported Bluetooth device.
+- A readable percentage shows the lowest battery level directly in the Windows system tray or macOS menu bar.
 - Hover over the icon to see detected device names and battery levels.
 - Tray/menu-bar actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
