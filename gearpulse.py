@@ -1,14 +1,12 @@
-"""GearPulse: a tiny Bluetooth battery indicator for the system tray/menu bar.
+"""GearPulse: a tiny Bluetooth battery indicator for the Windows system tray.
 
 There is intentionally no dashboard or normal application window. The app
-runs quietly in the notification area (Windows) or menu bar (macOS).
+runs quietly in the Windows notification area.
 """
 
 from __future__ import annotations
 
-import json
 import struct
-import subprocess
 import sys
 import threading
 import uuid
@@ -196,69 +194,11 @@ def _read_batteries_windows() -> DeviceMap:
     return devices
 
 
-def _read_batteries_macos() -> DeviceMap:
-    """Read battery levels exposed by macOS System Profiler."""
-    result = subprocess.run(
-        ["system_profiler", "SPBluetoothDataType", "-json"],
-        capture_output=True,
-        text=True,
-        timeout=25,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise RuntimeError("macOS could not read Bluetooth battery information.")
-
-    try:
-        report = json.loads(result.stdout or "{}")
-    except json.JSONDecodeError as error:
-        raise RuntimeError("macOS returned unreadable Bluetooth information.") from error
-
-    devices: DeviceMap = {}
-    for section in report.get("SPBluetoothDataType", []):
-        connected = section.get("device_connected", [])
-        if isinstance(connected, dict):
-            connected = [connected]
-
-        for entry in connected:
-            if not isinstance(entry, dict):
-                continue
-            for name, info in entry.items():
-                if not isinstance(info, dict):
-                    continue
-
-                levels = []
-                for key, value in info.items():
-                    if not key.startswith("device_batteryLevel") or key.endswith("Case"):
-                        continue
-                    level_text = str(value).strip().rstrip("%")
-                    if level_text.isdigit():
-                        level = int(level_text)
-                        if 0 <= level <= 100:
-                            levels.append(level)
-
-                display_name = str(name).strip() or "Bluetooth device"
-                kind = device_kind(
-                    display_name,
-                    str(info.get("device_minorType", "")),
-                )
-                level = min(levels) if levels else None
-                previous = devices.get(display_name)
-                if previous and previous[0] is not None and level is not None:
-                    level = min(previous[0], level)
-                elif previous and level is None:
-                    level = previous[0]
-                devices[display_name] = (level, kind)
-
-    return devices
-
-
 def read_batteries() -> DeviceMap:
-    """Read supported Bluetooth battery levels for this operating system."""
+    """Read Bluetooth battery levels on Windows."""
     if sys.platform == "win32":
         return _read_batteries_windows()
-    if sys.platform == "darwin":
-        return _read_batteries_macos()
-    raise RuntimeError("GearPulse supports Windows and macOS only.")
+    raise RuntimeError("GearPulse supports Windows only.")
 
 
 def battery_color(level: int) -> tuple[int, int, int, int]:
@@ -274,7 +214,6 @@ def _load_font(size: int) -> ImageFont.ImageFont:
     """Load a bold system font without adding a separate font dependency."""
     candidates = (
         "C:/Windows/Fonts/arialbd.ttf",
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     )
     for path in candidates:
@@ -366,11 +305,10 @@ def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Op
 
 
 class TrayApp:
-    """Own one separate Windows tray icon per device and one macOS menu-bar icon."""
+    """Own one separate Windows tray icon per device."""
 
     def __init__(self) -> None:
         self.icons: Dict[str, pystray.Icon] = {}
-        self.single_icon: Optional[pystray.Icon] = None
         self.lock = threading.RLock()
 
     def _menu(self) -> pystray.Menu:
@@ -382,41 +320,7 @@ class TrayApp:
 
     def update(self, devices: DeviceMap, status: Optional[str] = None) -> None:
         """Create/update the correct tray representation for the detected devices."""
-        if sys.platform == "darwin":
-            # macOS has one native menu-bar application loop. Keep one menu-bar
-            # icon there and describe every device in its hover text.
-            if self.single_icon is None:
-                return
-            if status:
-                self.single_icon.icon = make_device_icon(None, "other")
-                self.single_icon.title = f"{APP_NAME} - {status}"[:127]
-            elif not devices:
-                self.single_icon.icon = make_device_icon(None, "other")
-                self.single_icon.title = f"{APP_NAME} - no battery data found"
-            else:
-                with_battery = [
-                    item for item in devices.items() if item[1][0] is not None
-                ]
-                if with_battery:
-                    _lowest_name, (lowest_level, lowest_kind) = min(
-                        with_battery, key=lambda item: item[1][0]
-                    )
-                    self.single_icon.icon = make_device_icon(lowest_level, lowest_kind)
-                else:
-                    self.single_icon.icon = make_device_icon(None, "other")
-                count = len(devices)
-                battery_count = len(with_battery)
-                rows = [
-                    f"{kind.title()}: {name} {level}%" if level is not None
-                    else f"{kind.title()}: {name} (no battery value)"
-                    for name, (level, kind) in devices.items()
-                ]
-                summary = f"{count} devices, {battery_count} with battery"
-                self.single_icon.title = (f"{APP_NAME} | {summary} | " + " | ".join(rows))[:127]
-            return
-
-        # Windows supports independent notification-area icons. Show one icon
-        # per connected device so controller and headset are visually distinct.
+        # Show one icon per detected device in the Windows notification area.
         desired: Dict[str, Tuple[str, Optional[int], str]] = {}
         if status:
             desired["__status__"] = (status, None, "other")
@@ -465,12 +369,9 @@ class TrayApp:
                 ).start()
 
     def notify_low_battery(self, name: str, level: int, kind: str) -> None:
-        if sys.platform == "darwin":
-            icon = self.single_icon
-        else:
-            key = device_icon_key(name, kind)
-            with self.lock:
-                icon = self.icons.get(key)
+        key = device_icon_key(name, kind)
+        with self.lock:
+            icon = self.icons.get(key)
         if icon is not None:
             try:
                 icon.notify(f"{name}: {level}%", "GearPulse: low battery")
@@ -487,11 +388,6 @@ class TrayApp:
                 except Exception:
                     pass
             self.icons.clear()
-        if self.single_icon is not None:
-            try:
-                self.single_icon.stop()
-            except Exception:
-                pass
 
 def refresh_devices(app: TrayApp) -> None:
     """Read devices, keep one tray icon per device, and warn on low batteries."""
@@ -536,16 +432,11 @@ def quit_app(_icon, _item) -> None:
     refresh_requested.set()
 
 def main() -> None:
-    """Start individual device icons directly in the notification area/menu bar."""
-    app = TrayApp()
+    """Start individual device icons in the Windows notification area."""
+    if sys.platform != "win32":
+        raise RuntimeError("GearPulse supports Windows only.")
 
-    if sys.platform == "darwin":
-        app.single_icon = pystray.Icon(
-            "gearpulse",
-            make_device_icon(None, "other"),
-            f"{APP_NAME} - starting",
-            menu=app._menu(),
-        )
+    app = TrayApp()
 
     worker = threading.Thread(
         target=background_worker,
@@ -556,13 +447,8 @@ def main() -> None:
     worker.start()
 
     try:
-        if sys.platform == "darwin" and app.single_icon is not None:
-            # macOS requires pystray's application loop on the main thread.
-            app.single_icon.run()
-        else:
-            # Each Windows device icon owns its own native tray loop.
-            while not stop_requested.wait(0.5):
-                pass
+        while not stop_requested.wait(0.5):
+            pass
     finally:
         app.stop()
         worker.join(timeout=2)

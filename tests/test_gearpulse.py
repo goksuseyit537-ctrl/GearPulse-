@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import gearpulse
 
@@ -22,6 +23,11 @@ class DeviceDisplayTests(unittest.TestCase):
         self.assertIn("My phone", tooltip)
         self.assertIn("no battery value", tooltip)
         self.assertNotIn("None%", tooltip)
+
+    def test_non_windows_platforms_are_not_supported(self):
+        with patch.object(gearpulse.sys, "platform", "darwin"):
+            with self.assertRaisesRegex(RuntimeError, "Windows only"):
+                gearpulse.read_batteries()
 
 
 if __name__ == "__main__":

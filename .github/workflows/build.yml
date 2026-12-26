@@ -25,14 +25,8 @@ permissions:
 
 jobs:
   build:
-    name: Build on ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-          - os: macos-latest
-    runs-on: ${{ matrix.os }}
+    name: Build for Windows
+    runs-on: windows-latest
 
     steps:
       - name: Check out source
@@ -48,10 +42,6 @@ jobs:
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-
-      - name: Install macOS tray dependencies
-        if: runner.os == 'macOS'
-        run: python -m pip install pyobjc-framework-Cocoa pyobjc-framework-Quartz
 
       - name: Render high-resolution application icons
         shell: bash
@@ -74,44 +64,13 @@ jobs:
           PY
 
       - name: Build Windows application
-        if: runner.os == 'Windows'
         run: pyinstaller --clean --noconfirm --onefile --windowed --name GearPulse --icon=assets/GearPulse.ico gearpulse.py
 
       - name: Upload Windows build artifact
-        if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: GearPulse-windows
           path: dist/GearPulse.exe
-
-      - name: Create macOS application icon
-        if: runner.os == 'macOS'
-        run: |
-          mkdir -p assets/GearPulse.iconset
-          python - <<'PY'
-          from PIL import Image
-          source = Image.open("assets/GearPulse.png").convert("RGBA")
-          for size in (16, 32, 64, 128, 256, 512):
-              image = source.resize((size, size), Image.Resampling.LANCZOS)
-              image.save(f"assets/GearPulse.iconset/icon_{size}x{size}.png")
-              image2 = source.resize((size * 2, size * 2), Image.Resampling.LANCZOS)
-              image2.save(f"assets/GearPulse.iconset/icon_{size}x{size}@2x.png")
-          PY
-          iconutil -c icns assets/GearPulse.iconset -o assets/GearPulse.icns
-          test -s assets/GearPulse.icns
-
-      - name: Build macOS application
-        if: runner.os == 'macOS'
-        run: |
-          pyinstaller --clean --noconfirm --windowed --name GearPulse --icon=assets/GearPulse.icns gearpulse.py
-          ditto -c -k --keepParent dist/GearPulse.app GearPulse-macOS.zip
-
-      - name: Upload macOS build artifact
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: GearPulse-macOS
-          path: GearPulse-macOS.zip
 
   publish:
     name: Attach builds to release
