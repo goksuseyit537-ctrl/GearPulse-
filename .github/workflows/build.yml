@@ -49,7 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/GearPulse.exe --clobber
+        run: gh release upload "$env:TAG" dist/GearPulse.exe --clobber
 
       - name: Upload macOS download
         if: runner.os == 'macOS'
