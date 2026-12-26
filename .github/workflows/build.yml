@@ -57,13 +57,22 @@ jobs:
         if: runner.os == 'macOS'
         run: python -m pip install pyobjc-framework-Cocoa pyobjc-framework-Quartz
 
+      - name: Render high-resolution application icons
+        run: |
+          python -m pip install cairosvg pillow
+          python -c "import cairosvg; cairosvg.svg2png(url='assets/GearPulse.svg', write_to='assets/GearPulse.png', output_width=1024, output_height=1024); cairosvg.svg2png(url='assets/GearPulse.svg', write_to='assets/GearPulse-256.png', output_width=256, output_height=256)"
+          python -c "from PIL import Image; im=Image.open('assets/GearPulse-256.png').convert('RGBA'); im.save('assets/GearPulse.ico', format='ICO', sizes=[(16,16),(20,20),(24,24),(32,32),(40,40),(48,48),(64,64),(128,128),(256,256)])"
+
       - name: Build Windows application
         if: runner.os == 'Windows'
         run: pyinstaller --clean --noconfirm --onefile --windowed --name GearPulse --icon=assets/GearPulse.ico gearpulse.py
 
       - name: Create macOS application icon
         if: runner.os == 'macOS'
-        run: sips -s format icns assets/GearPulse.png --out assets/GearPulse.icns
+        run: |
+          python -m pip install cairosvg pillow
+          python -c "import cairosvg; cairosvg.svg2png(url='assets/GearPulse.svg', write_to='assets/GearPulse.png', output_width=1024, output_height=1024)"
+          sips -s format icns assets/GearPulse.png --out assets/GearPulse.icns
 
       - name: Build macOS application
         if: runner.os == 'macOS'
