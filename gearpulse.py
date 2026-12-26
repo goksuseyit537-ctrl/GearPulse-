@@ -30,18 +30,22 @@ refresh_requested = threading.Event()
 warned_devices: set[str] = set()
 
 
-def device_kind(device_name: str) -> str:
-    """Best-effort device category detection based on its display name."""
-    name = device_name.casefold()
+def device_kind(device_name: str, metadata: str = "") -> str:
+    """Classify a Bluetooth device for its own tray icon."""
+    name = f"{device_name} {metadata}".casefold()
 
     controller_terms = (
-        "controller", "gamepad", "game pad", "xbox", "dualsense", "dualshock",
-        "playstation", "nintendo", "joy-con", "joycon", "8bitdo", "steam controller",
+        "controller", "gamepad", "game pad", "game controller", "joystick",
+        "xbox", "dualsense", "dualshock", "playstation", "nintendo",
+        "joy-con", "joycon", "8bitdo", "steam controller", "stadia",
+        "gamesir", "game sir", "scuf", "backbone", "powera", "pro controller",
+        "razer wolverine", "razer kishi",
     )
     headset_terms = (
         "headset", "headphone", "earbud", "earphone", "airpods", "buds",
         "hands-free", "quietcomfort", "arctis", "hyperx", "jabra", "beats",
-        "soundcore", "wh-", "wf-",
+        "soundcore", "wh-", "wf-", "bose", "sennheiser", "steelseries",
+        "jbl", "galaxy buds", "turtle beach", "audio headset",
     )
 
     if any(term in name for term in controller_terms):
@@ -49,7 +53,6 @@ def device_kind(device_name: str) -> str:
     if any(term in name for term in headset_terms):
         return "headset"
     return "other"
-
 
 def _read_batteries_windows() -> DeviceMap:
     """Read battery properties using the Windows Configuration Manager API."""
@@ -220,7 +223,8 @@ def _read_batteries_macos() -> DeviceMap:
                 if levels:
                     display_name = str(name).strip() or "Bluetooth device"
                     kind = device_kind(
-                        display_name + " " + str(info.get("device_minorType", ""))
+                        display_name,
+                        str(info.get("device_minorType", "")),
                     )
                     devices[display_name] = (min(levels), kind)
 
@@ -263,42 +267,142 @@ def _load_font(size: int) -> ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
-def make_tray_icon(level: Optional[int] = None) -> Image.Image:
-    """Draw a bold, color-filled battery that remains clear at 16x16 pixels."""
-    # Windows scales notification-area icons down to roughly 16x16 pixels.
-    # A dedicated compact design keeps the colored charge fill visible instead
-    # of shrinking a large icon with tiny percentage text.
+def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
+    """Draw a separate controller, headset, or generic icon with its charge color."""
     image = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
 
-    outline = (245, 248, 252, 255)
-    interior = (37, 43, 53, 255)
-
     if level is None:
-        color = (148, 163, 184, 255)  # gray means Windows has no battery value
+        color = (148, 163, 184, 255)
     else:
-        level = max(0, min(100, int(level)))
-        color = battery_color(level)
+        color = battery_color(max(0, min(100, int(level))))
 
-    # Main battery body and positive terminal.
-    draw.rounded_rectangle((2, 6, 26, 26), radius=4, fill=interior, outline=outline, width=2)
-    draw.rounded_rectangle((27, 12, 30, 20), radius=1, fill=outline)
+    white = (245, 248, 252, 255)
+    dark = (25, 31, 40, 255)
 
-    # Inset track. A real percentage fills this from left to right.
-    draw.rounded_rectangle((5, 9, 23, 23), radius=2, fill=(18, 22, 29, 255))
+    if kind == "controller":
+        # Gamepad silhouette with a D-pad on the left and two action buttons.
+        draw.rounded_rectangle((4, 7, 28, 23), radius=6, fill=dark, outline=white, width=2)
+        draw.line((8, 15, 15, 15), fill=white, width=2)
+        draw.line((11, 12, 11, 18), fill=white, width=2)
+        draw.ellipse((19, 11, 22, 14), fill=white)
+        draw.ellipse((23, 15, 26, 18), fill=white)
+    elif kind == "headset":
+        # Over-ear headset silhouette with clearly separated ear cups.
+        draw.arc((5, 2, 27, 27), start=180, end=360, fill=white, width=3)
+        draw.rounded_rectangle((3, 13, 10, 25), radius=3, fill=white)
+        draw.rounded_rectangle((22, 13, 29, 25), radius=3, fill=white)
+        draw.rounded_rectangle((5, 15, 8, 23), radius=1, fill=dark)
+        draw.rounded_rectangle((24, 15, 27, 23), radius=1, fill=dark)
+    else:
+        # Generic battery for devices that cannot safely be classified.
+        draw.rounded_rectangle((3, 7, 26, 24), radius=4, fill=dark, outline=white, width=2)
+        draw.rounded_rectangle((27, 12, 30, 19), radius=1, fill=white)
+
+    # A tiny colored charge bar stays legible at Windows' 16px tray size.
+    draw.rounded_rectangle((6, 27, 26, 30), radius=1, fill=(52, 60, 72, 255))
     if level is not None:
-        fill_width = max(1, round(17 * level / 100)) if level > 0 else 0
+        clamped = max(0, min(100, int(level)))
+        fill_width = round(19 * clamped / 100)
         if fill_width:
-            draw.rounded_rectangle(
-                (6, 10, 5 + fill_width, 22),
-                radius=2,
-                fill=color,
-            )
+            draw.rounded_rectangle((7, 28, 6 + fill_width, 29), radius=1, fill=color)
     else:
-        # A small neutral marker distinguishes "no reading" from an empty battery.
-        draw.ellipse((12, 14, 16, 18), fill=color)
+        draw.rounded_rectangle((14, 28, 18, 29), radius=1, fill=color)
 
     return image
+
+
+def device_icon_key(name: str, kind: str) -> str:
+    """Create a stable unique key for each connected Bluetooth device."""
+    return f"{kind}:{name.casefold().strip()}"
+
+
+def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Optional[str] = None) -> str:
+    """Build the hover text for one device's tray icon."""
+    labels = {"controller": "Controller", "headset": "Headset", "other": "Bluetooth device"}
+    if status:
+        return f"{APP_NAME} - {status}"[:127]
+    if level is None:
+        return f"{APP_NAME} - {labels.get(kind, 'Bluetooth device')}: {name}"[:127]
+    return f"{APP_NAME} - {labels.get(kind, 'Bluetooth device')}: {name} - {level}%"[:127]
+
+
+class TrayApp:
+    """Own one separate Windows/macOS tray icon for each detected device."""
+
+    def __init__(self) -> None:
+        self.icons: Dict[str, pystray.Icon] = {}
+        self.lock = threading.RLock()
+
+    def _menu(self) -> pystray.Menu:
+        return pystray.Menu(
+            pystray.MenuItem("Refresh all devices", lambda _icon, _item: refresh_requested.set()),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Quit GearPulse", lambda _icon, _item: self.stop()),
+        )
+
+    def update(self, devices: DeviceMap, status: Optional[str] = None) -> None:
+        """Create/update/remove a tray icon for every connected device."""
+        desired: Dict[str, Tuple[str, Optional[int], str]] = {}
+        if status:
+            desired["__status__"] = (status, None, "other")
+        elif not devices:
+            desired["__status__"] = ("No battery data found", None, "other")
+        else:
+            for name, (level, kind) in devices.items():
+                key = device_icon_key(name, kind)
+                desired[key] = (name, level, kind)
+
+        with self.lock:
+            for key in list(self.icons):
+                if key not in desired:
+                    try:
+                        self.icons[key].stop()
+                    except Exception:
+                        pass
+                    del self.icons[key]
+
+            for key, (name, level, kind) in desired.items():
+                title = format_device_tooltip(
+                    name, level, kind, status if key == "__status__" else None
+                )
+                image = make_device_icon(level, kind)
+
+                if key in self.icons:
+                    self.icons[key].icon = image
+                    self.icons[key].title = title
+                    continue
+
+                identifier = uuid.uuid5(uuid.NAMESPACE_URL, key).hex[:12]
+                icon = pystray.Icon(
+                    f"gearpulse-{identifier}",
+                    image,
+                    title,
+                    menu=self._menu(),
+                )
+                self.icons[key] = icon
+                icon.run_detached()
+
+    def notify_low_battery(self, name: str, level: int, kind: str) -> None:
+        key = device_icon_key(name, kind)
+        with self.lock:
+            icon = self.icons.get(key)
+        if icon is not None:
+            try:
+                icon.notify(f"{name}: {level}%", "GearPulse: low battery")
+            except Exception:
+                pass
+
+    def stop(self) -> None:
+        stop_requested.set()
+        refresh_requested.set()
+        with self.lock:
+            for icon in list(self.icons.values()):
+                try:
+                    icon.stop()
+                except Exception:
+                    pass
+            self.icons.clear()
 
 def format_tooltip(devices: DeviceMap) -> str:
     """Show every detected device and level when the user hovers the icon."""
@@ -311,45 +415,36 @@ def format_tooltip(devices: DeviceMap) -> str:
     return (APP_NAME + " | " + " | ".join(rows))[:127]
 
 
-def refresh_devices(icon: pystray.Icon) -> None:
-    """Read devices once and update the tray icon/tooltip."""
+def refresh_devices(app: TrayApp) -> None:
+    """Read devices, keep one tray icon per device, and warn on low batteries."""
     global warned_devices
     devices = read_batteries()
-    current_names = set(devices)
-    warned_devices.intersection_update(current_names)
+    active_keys = {
+        device_icon_key(name, kind)
+        for name, (_level, kind) in devices.items()
+    }
+    warned_devices.intersection_update(active_keys)
 
-    for name, (level, _kind) in devices.items():
-        if level <= LOW_BATTERY and name not in warned_devices:
-            try:
-                icon.notify(f"{name}: {level}%", "GearPulse: low battery")
-            except Exception:
-                pass
-            warned_devices.add(name)
+    app.update(devices)
+
+    for name, (level, kind) in devices.items():
+        key = device_icon_key(name, kind)
+        if level <= LOW_BATTERY and key not in warned_devices:
+            app.notify_low_battery(name, level, kind)
+            warned_devices.add(key)
         elif level > LOW_BATTERY:
-            warned_devices.discard(name)
-
-    if devices:
-        _name, (lowest_level, _lowest_kind) = min(
-            devices.items(), key=lambda item: item[1][0]
-        )
-        icon.icon = make_tray_icon(lowest_level)
-    else:
-        icon.icon = make_tray_icon()
-
-    icon.title = format_tooltip(devices)
+            warned_devices.discard(key)
 
 
-def background_worker(icon: pystray.Icon) -> None:
-    """Poll in one small worker thread, then sleep until refresh is needed."""
+def background_worker(app: TrayApp) -> None:
+    """Poll Bluetooth devices in the background and refresh their individual icons."""
     while not stop_requested.is_set():
         try:
-            refresh_devices(icon)
+            refresh_devices(app)
         except Exception:
-            # Do not leave a stale charge level visible when a read fails.
-            icon.icon = make_tray_icon()
-            icon.title = f"{APP_NAME} - battery information unavailable"
+            # Show a neutral GearPulse status icon rather than keeping stale levels.
+            app.update({}, status="Battery information unavailable")
 
-        # Sleep most of the time; the tray menu can wake the worker immediately.
         refresh_requested.wait(REFRESH_SECONDS)
         refresh_requested.clear()
 
@@ -358,40 +453,27 @@ def request_refresh(_icon, _item) -> None:
     refresh_requested.set()
 
 
-def quit_app(icon: pystray.Icon, _item) -> None:
+def quit_app(_icon, _item) -> None:
     stop_requested.set()
     refresh_requested.set()
-    icon.stop()
-
 
 def main() -> None:
-    """Start GearPulse directly in the system tray; no window is created."""
-    menu = pystray.Menu(
-        pystray.MenuItem("Refresh now", request_refresh),
-        pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit GearPulse", quit_app),
-    )
-    icon = pystray.Icon(
-        "gearpulse",
-        make_tray_icon(),
-        f"{APP_NAME} - starting",
-        menu=menu,
-    )
-
+    """Start individual device icons directly in the notification area/menu bar."""
+    app = TrayApp()
     worker = threading.Thread(
         target=background_worker,
-        args=(icon,),
+        args=(app,),
         name="GearPulseBatteryPoller",
         daemon=True,
     )
     worker.start()
 
     try:
-        # pystray owns the native tray/menu-bar event loop on the main thread.
-        icon.run()
+        # Each pystray icon runs detached; keep the process alive until Quit.
+        while not stop_requested.wait(0.5):
+            pass
     finally:
-        stop_requested.set()
-        refresh_requested.set()
+        app.stop()
         worker.join(timeout=2)
 
 
