@@ -3,20 +3,39 @@ name: Build GearPulse downloads
 on:
   release:
     types: [published]
+  push:
+    paths:
+      - ".github/release-v1.2.1"
 
 permissions:
   contents: write
 
 jobs:
+  prepare_release:
+    name: Create v1.2.1 patch release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish patch release
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: gh release create v1.2.1 --title "GearPulse v1.2.1" --notes "Fix Windows Bluetooth battery detection and improve the colored battery icon in the system tray." --target "$GITHUB_SHA"
+
   build:
-    name: Build on ${{ matrix.os }}
+    name: Build on \${{ matrix.os }}
+    needs: prepare_release
+    if: >-
+      \${{ always() &&
+          needs.prepare_release.result != 'failure' &&
+          needs.prepare_release.result != 'cancelled' &&
+          !(github.event_name == 'release' && github.event.release.tag_name == 'v1.2.1') }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
           - os: macos-latest
-    runs-on: ${{ matrix.os }}
+    runs-on: \${{ matrix.os }}
 
     steps:
       - name: Check out source
@@ -51,13 +70,13 @@ jobs:
       - name: Upload Windows download
         if: runner.os == 'Windows'
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: \${{ github.token }}
+          TAG: \${{ github.event.release.tag_name || 'v1.2.1' }}
         run: gh release upload "$env:TAG" dist/GearPulse.exe --clobber
 
       - name: Upload macOS download
         if: runner.os == 'macOS'
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: \${{ github.token }}
+          TAG: \${{ github.event.release.tag_name || 'v1.2.1' }}
         run: gh release upload "$TAG" GearPulse-macOS.zip --clobber
