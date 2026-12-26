@@ -23,7 +23,7 @@ REFRESH_SECONDS = 120
 LOW_BATTERY = 20
 
 # Device name -> (battery percentage, detected device type)
-DeviceMap = Dict[str, Tuple[int, str]]
+DeviceMap = Dict[str, Tuple[Optional[int], str]]
 
 stop_requested = threading.Event()
 refresh_requested = threading.Event()
@@ -47,11 +47,17 @@ def device_kind(device_name: str, metadata: str = "") -> str:
         "soundcore", "wh-", "wf-", "bose", "sennheiser", "steelseries",
         "jbl", "galaxy buds", "turtle beach", "audio headset",
     )
+    phone_terms = (
+        "phone", "mobile", "smartphone", "iphone", "android", "pixel",
+        "galaxy", "oneplus", "xiaomi", "huawei", "motorola",
+    )
 
     if any(term in name for term in controller_terms):
         return "controller"
     if any(term in name for term in headset_terms):
         return "headset"
+    if any(term in name for term in phone_terms):
+        return "phone"
     return "other"
 
 def _read_batteries_windows() -> DeviceMap:
@@ -147,22 +153,8 @@ def _read_batteries_windows() -> DeviceMap:
         if result != 0:
             continue
 
-        battery_raw, battery_type = get_property(node.value, battery_key)
-        if not battery_raw:
-            continue
-
-        # DEVPKEY_Device_BatteryLevel is normally DEVPROP_TYPE_BYTE (0x03).
-        # Accept UINT32 (0x07) too for drivers that expose the same value that way.
-        if battery_type == 0x03 and len(battery_raw) >= 1:
-            level = battery_raw[0]
-        elif battery_type == 0x07 and len(battery_raw) >= 4:
-            level = struct.unpack_from("<I", battery_raw)[0]
-        else:
-            continue
-
-        if not 0 <= level <= 100:
-            continue
-
+        # Keep every present device, even when Windows does not publish a
+        # battery property for it. The battery level is optional metadata.
         name_raw, _ = get_property(node.value, friendly_name_key)
         if name_raw:
             name = name_raw.decode("utf-16-le", errors="replace").rstrip("\0").strip()
@@ -173,9 +165,27 @@ def _read_batteries_windows() -> DeviceMap:
             name = "Bluetooth device"
 
         kind = device_kind(name)
+        battery_raw, battery_type = get_property(node.value, battery_key)
+        level: Optional[int] = None
+        if battery_raw:
+            # DEVPKEY_Device_BatteryLevel is normally DEVPROP_TYPE_BYTE (0x03).
+            # Accept UINT32 (0x07) too for drivers that expose the same value that way.
+            if battery_type == 0x03 and len(battery_raw) >= 1:
+                candidate = battery_raw[0]
+            elif battery_type == 0x07 and len(battery_raw) >= 4:
+                candidate = struct.unpack_from("<I", battery_raw)[0]
+            else:
+                candidate = -1
+            if 0 <= candidate <= 100:
+                level = int(candidate)
+
         if name in devices:
-            level = min(level, devices[name][0])
-        devices[name] = (int(level), kind)
+            previous = devices[name][0]
+            if level is None:
+                level = previous
+            elif previous is not None:
+                level = min(level, previous)
+        devices[name] = (level, kind)
 
     return devices
 
@@ -220,13 +230,18 @@ def _read_batteries_macos() -> DeviceMap:
                         if 0 <= level <= 100:
                             levels.append(level)
 
-                if levels:
-                    display_name = str(name).strip() or "Bluetooth device"
-                    kind = device_kind(
-                        display_name,
-                        str(info.get("device_minorType", "")),
-                    )
-                    devices[display_name] = (min(levels), kind)
+                display_name = str(name).strip() or "Bluetooth device"
+                kind = device_kind(
+                    display_name,
+                    str(info.get("device_minorType", "")),
+                )
+                level = min(levels) if levels else None
+                previous = devices.get(display_name)
+                if previous and previous[0] is not None and level is not None:
+                    level = min(previous[0], level)
+                elif previous and level is None:
+                    level = previous[0]
+                devices[display_name] = (level, kind)
 
     return devices
 
@@ -316,7 +331,7 @@ def device_icon_key(name: str, kind: str) -> str:
 
 def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Optional[str] = None) -> str:
     """Build the hover text for one device's tray icon."""
-    labels = {"controller": "Controller", "headset": "Headset", "other": "Bluetooth device"}
+    labels = {"controller": "Controller", "headset": "Headset", "phone": "Phone", "other": "Bluetooth device"}
     if status:
         return f"{APP_NAME} - {status}"[:127]
     if level is None:
@@ -353,15 +368,25 @@ class TrayApp:
                 self.single_icon.icon = make_device_icon(None, "other")
                 self.single_icon.title = f"{APP_NAME} - no battery data found"
             else:
-                lowest_name, (lowest_level, lowest_kind) = min(
-                    devices.items(), key=lambda item: item[1][0]
-                )
-                self.single_icon.icon = make_device_icon(lowest_level, lowest_kind)
+                with_battery = [
+                    item for item in devices.items() if item[1][0] is not None
+                ]
+                if with_battery:
+                    _lowest_name, (lowest_level, lowest_kind) = min(
+                        with_battery, key=lambda item: item[1][0]
+                    )
+                    self.single_icon.icon = make_device_icon(lowest_level, lowest_kind)
+                else:
+                    self.single_icon.icon = make_device_icon(None, "other")
+                count = len(devices)
+                battery_count = len(with_battery)
                 rows = [
-                    f"{kind.title()}: {name} {level}%"
+                    f"{kind.title()}: {name} {level}%" if level is not None
+                    else f"{kind.title()}: {name} (Kein Akkuwert)"
                     for name, (level, kind) in devices.items()
                 ]
-                self.single_icon.title = (f"{APP_NAME} | " + " | ".join(rows))[:127]
+                summary = f"{count} devices, {battery_count} with battery"
+                self.single_icon.title = (f"{APP_NAME} | {summary} | " + " | ".join(rows))[:127]
             return
 
         # Windows supports independent notification-area icons. Show one icon
@@ -372,9 +397,11 @@ class TrayApp:
         elif not devices:
             desired["__status__"] = ("No battery data found", None, "other")
         else:
+            count = len(devices)
+            battery_count = sum(level is not None for level, _kind in devices.values())
             for name, (level, kind) in devices.items():
                 key = device_icon_key(name, kind)
-                desired[key] = (name, level, kind)
+                desired[key] = (f"{name} ({count} devices; {battery_count} with battery)", level, kind)
 
         with self.lock:
             for key in list(self.icons):
@@ -454,10 +481,10 @@ def refresh_devices(app: TrayApp) -> None:
 
     for name, (level, kind) in devices.items():
         key = device_icon_key(name, kind)
-        if level <= LOW_BATTERY and key not in warned_devices:
+        if level is not None and level <= LOW_BATTERY and key not in warned_devices:
             app.notify_low_battery(name, level, kind)
             warned_devices.add(key)
-        elif level > LOW_BATTERY:
+        elif level is not None and level > LOW_BATTERY:
             warned_devices.discard(key)
 
 
