@@ -268,49 +268,46 @@ def _load_font(size: int) -> ImageFont.ImageFont:
 
 
 def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
-    """Draw a separate controller, headset, or generic icon with its charge color."""
-    image = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+    """Render a crisp 64px tray icon using 4x supersampling."""
+    scale = 4
+    image = Image.new("RGBA", (64 * scale, 64 * scale), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
 
-    if level is None:
-        color = (148, 163, 184, 255)
-    else:
-        color = battery_color(max(0, min(100, int(level))))
-
-    white = (245, 248, 252, 255)
-    dark = (25, 31, 40, 255)
+    color = (148, 163, 184, 255) if level is None else battery_color(max(0, min(100, int(level))))
+    white = (248, 250, 252, 255)
+    dark = (15, 23, 42, 255)
+    p = lambda n: n * scale
 
     if kind == "controller":
-        # Gamepad silhouette with a D-pad on the left and two action buttons.
-        draw.rounded_rectangle((4, 7, 28, 23), radius=6, fill=dark, outline=white, width=2)
-        draw.line((8, 15, 15, 15), fill=white, width=2)
-        draw.line((11, 12, 11, 18), fill=white, width=2)
-        draw.ellipse((19, 11, 22, 14), fill=white)
-        draw.ellipse((23, 15, 26, 18), fill=white)
+        draw.rounded_rectangle((p(5), p(12), p(59), p(45)), radius=p(12), fill=dark, outline=white, width=p(3))
+        draw.rounded_rectangle((p(12), p(24), p(28), p(28)), radius=p(2), fill=white)
+        draw.rounded_rectangle((p(18), p(18), p(22), p(34)), radius=p(2), fill=white)
+        draw.ellipse((p(39), p(21), p(46), p(28)), fill=color)
+        draw.ellipse((p(48), p(30), p(55), p(37)), fill=color)
     elif kind == "headset":
-        # Over-ear headset silhouette with clearly separated ear cups.
-        draw.arc((5, 2, 27, 27), start=180, end=360, fill=white, width=3)
-        draw.rounded_rectangle((3, 13, 10, 25), radius=3, fill=white)
-        draw.rounded_rectangle((22, 13, 29, 25), radius=3, fill=white)
-        draw.rounded_rectangle((5, 15, 8, 23), radius=1, fill=dark)
-        draw.rounded_rectangle((24, 15, 27, 23), radius=1, fill=dark)
+        draw.arc((p(10), p(3), p(54), p(52)), start=180, end=360, fill=white, width=p(5))
+        draw.rounded_rectangle((p(5), p(27), p(17), p(49)), radius=p(4), fill=color, outline=white, width=p(2))
+        draw.rounded_rectangle((p(47), p(27), p(59), p(49)), radius=p(4), fill=color, outline=white, width=p(2))
     else:
-        # Generic battery for devices that cannot safely be classified.
-        draw.rounded_rectangle((3, 7, 26, 24), radius=4, fill=dark, outline=white, width=2)
-        draw.rounded_rectangle((27, 12, 30, 19), radius=1, fill=white)
+        draw.rounded_rectangle((p(5), p(13), p(55), p(47)), radius=p(7), fill=dark, outline=white, width=p(3))
+        draw.rounded_rectangle((p(56), p(23), p(62), p(37)), radius=p(2), fill=white)
+        left, top, bottom, right = p(11), p(19), p(41), p(49)
+        draw.rounded_rectangle((left, top, right, bottom), radius=p(3), fill=(51, 65, 85, 255))
+        if level is not None:
+            fill_right = left + int((right - left) * max(0, min(100, int(level))) / 100)
+            if fill_right > left:
+                draw.rounded_rectangle((left, top, fill_right, bottom), radius=p(3), fill=color)
 
-    # A tiny colored charge bar stays legible at Windows' 16px tray size.
-    draw.rounded_rectangle((6, 27, 26, 30), radius=1, fill=(52, 60, 72, 255))
-    if level is not None:
-        clamped = max(0, min(100, int(level)))
-        fill_width = round(19 * clamped / 100)
-        if fill_width:
-            draw.rounded_rectangle((7, 28, 6 + fill_width, 29), radius=1, fill=color)
+    # A separate charge bar stays recognizable even in the 16px taskbar icon.
+    draw.rounded_rectangle((p(10), p(53), p(54), p(61)), radius=p(3), fill=(51, 65, 85, 255))
+    if level is None:
+        draw.rounded_rectangle((p(27), p(54), p(37), p(60)), radius=p(2), fill=color)
     else:
-        draw.rounded_rectangle((14, 28, 18, 29), radius=1, fill=color)
+        right = p(10) + int(p(44) * max(0, min(100, int(level))) / 100)
+        if right > p(10):
+            draw.rounded_rectangle((p(10), p(53), right, p(61)), radius=p(3), fill=color)
 
-    return image
-
+    return image.resize((64, 64), Image.Resampling.LANCZOS)
 
 def device_icon_key(name: str, kind: str) -> str:
     """Create a stable unique key for each connected Bluetooth device."""
