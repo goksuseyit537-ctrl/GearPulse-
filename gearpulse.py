@@ -341,7 +341,7 @@ def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Op
     if status:
         return f"{APP_NAME} - {status}"[:127]
     if level is None:
-        return f"{APP_NAME} - {labels.get(kind, 'Bluetooth device')}: {name}"[:127]
+        return f"{APP_NAME} - {labels.get(kind, 'Bluetooth device')}: {name} - no battery value"[:127]
     return f"{APP_NAME} - {labels.get(kind, 'Bluetooth device')}: {name} - {level}%"[:127]
 
 
@@ -388,7 +388,7 @@ class TrayApp:
                 battery_count = len(with_battery)
                 rows = [
                     f"{kind.title()}: {name} {level}%" if level is not None
-                    else f"{kind.title()}: {name} (Kein Akkuwert)"
+                    else f"{kind.title()}: {name} (no battery value)"
                     for name, (level, kind) in devices.items()
                 ]
                 summary = f"{count} devices, {battery_count} with battery"

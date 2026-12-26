@@ -36,8 +36,8 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 1. Download `GearPulse.exe` from Releases.
 2. Open the file. Windows may show a SmartScreen warning because the app is not code-signed.
 3. GearPulse starts in the notification area next to the clock; it does not open a dashboard.
-4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse controller or headset icons.
-5. Hover over an icon to see that device's name and level. Right-click any GearPulse icon to refresh all devices or quit.
+4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse device icons.
+5. Hover over an icon to see that device's name, battery level (when available), and device counts. Right-click any GearPulse icon to refresh all devices or quit.
 
 ### macOS
 

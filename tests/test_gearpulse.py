@@ -20,6 +20,7 @@ class DeviceDisplayTests(unittest.TestCase):
     def test_missing_battery_is_explained_in_tooltip(self):
         tooltip = gearpulse.format_device_tooltip("My phone", None, "phone")
         self.assertIn("My phone", tooltip)
+        self.assertIn("no battery value", tooltip)
         self.assertNotIn("None%", tooltip)
 
 
