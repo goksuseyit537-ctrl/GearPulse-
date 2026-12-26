@@ -6,6 +6,9 @@ on:
   push:
     paths:
       - ".github/release-v1.3.0"
+      - "gearpulse.py"
+      - "assets/GearPulse.svg"
+      - ".github/workflows/build.yml"
 
 permissions:
   contents: write
@@ -13,7 +16,7 @@ permissions:
 jobs:
   prepare_release:
     name: Create GearPulse v1.3.0 release
-    if: ${{ github.event_name == 'push' }}
+    if: ${{ github.event_name == 'push' && contains(github.event.head_commit.modified, '.github/release-v1.3.0') }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
