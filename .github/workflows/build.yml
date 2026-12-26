@@ -36,12 +36,16 @@ jobs:
 
       - name: Build Windows application
         if: runner.os == 'Windows'
-        run: pyinstaller --clean --noconfirm --onefile --windowed --name GearPulse gearpulse.py
+        run: pyinstaller --clean --noconfirm --onefile --windowed --name GearPulse --icon=assets/GearPulse.ico gearpulse.py
+
+      - name: Create macOS application icon
+        if: runner.os == 'macOS'
+        run: sips -s format icns assets/GearPulse.png --out assets/GearPulse.icns
 
       - name: Build macOS application
         if: runner.os == 'macOS'
         run: |
-          pyinstaller --clean --noconfirm --windowed --name GearPulse gearpulse.py
+          pyinstaller --clean --noconfirm --windowed --name GearPulse --icon=assets/GearPulse.icns gearpulse.py
           ditto -c -k --keepParent dist/GearPulse.app GearPulse-macOS.zip
 
       - name: Upload Windows download
