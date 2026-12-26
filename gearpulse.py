@@ -257,33 +257,53 @@ def _load_font(size: int) -> ImageFont.ImageFont:
 
 
 def make_tray_icon(level: Optional[int] = None) -> Image.Image:
-    """Draw a compact percentage that is readable in the system tray."""
+    """Draw a colored battery gauge and percentage for the system tray."""
     image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
 
+    safe_level: Optional[int]
     if level is None:
+        safe_level = None
         label = "--"
+        color = (156, 163, 175, 255)  # neutral gray when no reading is available
     else:
         safe_level = max(0, min(100, int(level)))
         label = f"{safe_level}%"
+        color = battery_color(safe_level)
 
-    font_size = 24 if len(label) <= 3 else 20
+    # Battery outline and terminal. The colored fill communicates the level
+    # even when Windows scales the icon down to a small notification-area size.
+    outline = (235, 239, 245, 255)
+    interior = (42, 48, 59, 255)
+    draw.rounded_rectangle((7, 7, 54, 38), radius=5, outline=outline, width=3)
+    draw.rounded_rectangle((55, 16, 60, 29), radius=2, fill=outline)
+    draw.rounded_rectangle((11, 11, 50, 34), radius=3, fill=interior)
+
+    if safe_level is not None and safe_level > 0:
+        fill_width = max(1, round(37 * safe_level / 100))
+        draw.rounded_rectangle(
+            (13, 13, 13 + fill_width, 32),
+            radius=2,
+            fill=color,
+        )
+
+    # Keep the exact percentage visible in larger/high-DPI tray renderings.
+    font_size = 19 if len(label) >= 4 else 23
     font = _load_font(font_size)
     bounds = draw.textbbox((0, 0), label, font=font, stroke_width=0)
     text_width = bounds[2] - bounds[0]
     text_height = bounds[3] - bounds[1]
     text_x = (64 - text_width) / 2 - bounds[0]
-    text_y = 32 - text_height / 2 - bounds[1]
+    text_y = 51 - text_height / 2 - bounds[1]
     draw.text(
         (text_x, text_y),
         label,
         font=font,
-        fill=(255, 255, 255, 255),
+        fill=color,
         stroke_width=2,
         stroke_fill=(20, 24, 32, 230),
     )
     return image
-
 
 def format_tooltip(devices: DeviceMap) -> str:
     """Show every detected device and level when the user hovers the icon."""
