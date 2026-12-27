@@ -89,5 +89,6 @@ jobs:
       - name: Upload release downloads
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" release-assets/* --clobber
+        run: gh release upload "$TAG" release-assets/* --clobber --repo "$REPOSITORY"
