@@ -22,27 +22,6 @@ class DeviceDisplayTests(unittest.TestCase):
         self.assertIsNone(gearpulse._parse_battery_level(b"\xff", 0x03))
         self.assertIsNone(gearpulse._parse_battery_level(b"\x4b", 0x07))
 
-    def test_only_device_ids_matching_connected_addresses_are_included(self):
-        connected = {"001122AABBCC"}
-        self.assertTrue(
-            gearpulse._is_connected_bluetooth_device(
-                r"BTHLE\DEV_001122AABBCC\7&12345&0&BLUETOOTHDEVICE_001122AABBCC",
-                connected,
-            )
-        )
-        self.assertFalse(
-            gearpulse._is_connected_bluetooth_device(
-                r"BTHENUM\DEV_FFEEDDCCBBAA\7&54321&0&BLUETOOTHDEVICE_FFEEDDCCBBAA",
-                connected,
-            )
-        )
-        self.assertFalse(
-            gearpulse._is_connected_bluetooth_device(
-                r"BTHENUM\{0000110b-0000-1000-8000-00805f9b34fb}\7&54321",
-                connected,
-            )
-        )
-
     def test_missing_battery_is_explained_in_tooltip(self):
         tooltip = gearpulse.format_device_tooltip("My phone", None, "phone")
         self.assertIn("My phone", tooltip)

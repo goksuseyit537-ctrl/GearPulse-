@@ -13,7 +13,7 @@ import sys
 import threading
 import uuid
 from contextlib import contextmanager
-from typing import Dict, Optional, Tuple
+from typing import Container, Dict, Iterable, NamedTuple, Optional, Tuple
 
 import pystray
 
@@ -24,6 +24,7 @@ from taskbar_strip import TaskbarStrip
 
 APP_NAME = "GearPulse"
 REFRESH_SECONDS = 30
+BLE_READ_SECONDS = 8
 _INSTANCE_MUTEX_NAME = r"Local\GearPulse.SingleInstance"
 
 # Normalized Bluetooth identifier -> (display name, battery percentage, device type)
@@ -105,51 +106,104 @@ def device_kind(device_name: str, metadata: str = "") -> str:
     return "other"
 
 
-async def _connected_ble_kinds() -> Dict[str, Optional[str]]:
-    """Return address -> reported type of BLE devices Windows is connected to."""
+class ConnectedDevice(NamedTuple):
+    """What Windows reports about one connected Bluetooth device."""
+
+    name: str = ""
+    kind: Optional[str] = None
+    level: Optional[int] = None
+
+
+async def _read_ble_battery(device) -> Optional[int]:
+    """Read the standard Battery Level over the connection Windows already has."""
+    from winrt.windows.devices.bluetooth import BluetoothCacheMode
+    from winrt.windows.devices.bluetooth.genericattributeprofile import GattCommunicationStatus
+
+    from ble_scanner import BATTERY_LEVEL_UUID, BATTERY_SERVICE_UUID, parse_battery_level
+
+    services = await device.get_gatt_services_for_uuid_async(uuid.UUID(BATTERY_SERVICE_UUID))
+    for service in services.services or ():
+        with service:
+            found = await service.get_characteristics_for_uuid_async(uuid.UUID(BATTERY_LEVEL_UUID))
+            for characteristic in found.characteristics or ():
+                answer = await characteristic.read_value_with_cache_mode_async(
+                    BluetoothCacheMode.UNCACHED
+                )
+                if answer.status == GattCommunicationStatus.SUCCESS:
+                    return parse_battery_level(answer.value)
+    return None
+
+
+async def _connected_ble_devices() -> Dict[str, ConnectedDevice]:
+    """Return the paired BLE devices Windows is connected to.
+
+    They are asked directly: a connected device usually stops advertising, so
+    a scan does not find it. Unpaired ones are left out, because any program
+    can open a connection to a stranger's device nearby.
+    """
     from winrt.windows.devices.bluetooth import BluetoothConnectionStatus, BluetoothLEDevice
     from winrt.windows.devices.enumeration import DeviceInformation
+
+    devices: Dict[str, ConnectedDevice] = {}
+
+    async def read(info) -> None:
+        device = await BluetoothLEDevice.from_id_async(info.id)
+        if device is None:
+            return
+        with device:
+            level = None
+            try:
+                level = await asyncio.wait_for(_read_ble_battery(device), BLE_READ_SECONDS)
+            except Exception as error:  # not every device offers its battery
+                log_failure("BLE battery read", error)
+            devices[f"{device.bluetooth_address:012X}"] = ConnectedDevice(
+                info.name or "", kind_from_appearance(device.appearance.raw_value), level
+            )
 
     selector = BluetoothLEDevice.get_device_selector_from_connection_status(
         BluetoothConnectionStatus.CONNECTED
     )
-    kinds: Dict[str, Optional[str]] = {}
-    for info in await DeviceInformation.find_all_async_aqs_filter(selector):
-        device = await BluetoothLEDevice.from_id_async(info.id)
-        if device is not None:
-            with device:
-                kinds[f"{device.bluetooth_address:012X}"] = kind_from_appearance(
-                    device.appearance.raw_value
+    found = await DeviceInformation.find_all_async_aqs_filter(selector)
+    await asyncio.gather(*(read(info) for info in found if info.pairing.is_paired))
+    return devices
+
+
+def _connected_devices() -> Dict[str, ConnectedDevice]:
+    """Join the classic and the BLE devices Windows reports as connected."""
+    joined: Dict[str, ConnectedDevice] = {}
+    failure: Optional[Exception] = None
+    for operation, read in (
+        ("Bluetooth connection list", _connected_classic_devices),
+        ("BLE connection list", lambda: asyncio.run(_connected_ble_devices())),
+    ):
+        try:
+            for address, device in read().items():
+                known = joined.get(address, ConnectedDevice())
+                joined[address] = ConnectedDevice(
+                    known.name or device.name, known.kind or device.kind,
+                    device.level if known.level is None else known.level,
                 )
-    return kinds
+        except Exception as error:  # the other list alone is still useful
+            log_failure(operation, error)
+            failure = error
+    if failure is not None and not joined:
+        raise failure  # "nothing connected" would be a guess
 
-
-def _connected_device_kinds() -> Dict[str, Optional[str]]:
-    """Return every address Windows reports as connected and its reported type."""
-    kinds = {
-        address: kind_from_class(class_of_device)
-        for address, class_of_device in _connected_bluetooth_classes_windows().items()
-    }
-    try:
-        for address, kind in asyncio.run(_connected_ble_kinds()).items():
-            kinds[address] = kinds.get(address) or kind
-    except Exception as error:  # the classic list alone is still useful
-        log_failure("BLE connection list", error)
     # One unanswered question must not change a device's picture or warn again.
-    known_kinds.update({address: kind for address, kind in kinds.items() if kind})
-    return {address: known_kinds.get(address) for address in kinds}
+    known_kinds.update({address: device.kind for address, device in joined.items() if device.kind})
+    return {
+        address: device._replace(kind=known_kinds.get(address))
+        for address, device in joined.items()
+    }
 
 
-def _connected_bluetooth_classes_windows() -> Dict[str, int]:
-    """Return connected addresses with their Class of Device, without scanning."""
+def _connected_classic_devices() -> Dict[str, ConnectedDevice]:
+    """Return the classic Bluetooth devices Windows is connected to, without scanning."""
     if sys.platform != "win32":
         raise RuntimeError("The Windows Bluetooth reader can only run on Windows.")
 
     import ctypes
     from ctypes import wintypes
-
-    class RadioParams(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD)]
 
     class DeviceSearchParams(ctypes.Structure):
         _fields_ = [
@@ -159,7 +213,7 @@ def _connected_bluetooth_classes_windows() -> Dict[str, int]:
             ("fReturnUnknown", wintypes.BOOL),
             ("fReturnConnected", wintypes.BOOL),
             ("fIssueInquiry", wintypes.BOOL),
-            ("cTimeoutMultiplier", wintypes.BYTE),
+            ("cTimeoutMultiplier", ctypes.c_ubyte),
             ("hRadio", wintypes.HANDLE),
         ]
 
@@ -167,6 +221,7 @@ def _connected_bluetooth_classes_windows() -> Dict[str, int]:
         _fields_ = [("values", wintypes.WORD * 8)]
 
     class BluetoothDeviceInfo(ctypes.Structure):
+        # Every field counts: Windows rejects the call if the size is wrong.
         _fields_ = [
             ("dwSize", wintypes.DWORD),
             ("Address", ctypes.c_ulonglong),
@@ -176,19 +231,10 @@ def _connected_bluetooth_classes_windows() -> Dict[str, int]:
             ("fAuthenticated", wintypes.BOOL),
             ("stLastSeen", SystemTime),
             ("stLastUsed", SystemTime),
+            ("szName", wintypes.WCHAR * 248),
         ]
 
     bluetooth = ctypes.WinDLL("BluetoothAPIs", use_last_error=True)
-    bluetooth.BluetoothFindFirstRadio.argtypes = [
-        ctypes.POINTER(RadioParams), ctypes.POINTER(wintypes.HANDLE),
-    ]
-    bluetooth.BluetoothFindFirstRadio.restype = wintypes.HANDLE
-    bluetooth.BluetoothFindNextRadio.argtypes = [
-        wintypes.HANDLE, ctypes.POINTER(wintypes.HANDLE),
-    ]
-    bluetooth.BluetoothFindNextRadio.restype = wintypes.BOOL
-    bluetooth.BluetoothFindRadioClose.argtypes = [wintypes.HANDLE]
-    bluetooth.BluetoothFindRadioClose.restype = wintypes.BOOL
     bluetooth.BluetoothFindFirstDevice.argtypes = [
         ctypes.POINTER(DeviceSearchParams), ctypes.POINTER(BluetoothDeviceInfo),
     ]
@@ -200,80 +246,87 @@ def _connected_bluetooth_classes_windows() -> Dict[str, int]:
     bluetooth.BluetoothFindDeviceClose.argtypes = [wintypes.HANDLE]
     bluetooth.BluetoothFindDeviceClose.restype = wintypes.BOOL
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel32.CloseHandle.restype = wintypes.BOOL
-
-    radio_params = RadioParams(ctypes.sizeof(RadioParams))
-    radio = wintypes.HANDLE()
-    radio_search = bluetooth.BluetoothFindFirstRadio(
-        ctypes.byref(radio_params), ctypes.byref(radio),
+    # hRadio stays empty: search every Bluetooth adapter of this computer.
+    search_params = DeviceSearchParams(
+        dwSize=ctypes.sizeof(DeviceSearchParams), fReturnConnected=True,
     )
-    if not radio_search:
-        return {}
+    info = BluetoothDeviceInfo(dwSize=ctypes.sizeof(BluetoothDeviceInfo))
+    search = bluetooth.BluetoothFindFirstDevice(
+        ctypes.byref(search_params), ctypes.byref(info),
+    )
+    if not search:
+        error = ctypes.get_last_error()
+        if error in (259, 6):  # nothing connected, or no Bluetooth adapter
+            return {}
+        raise ctypes.WinError(error)
 
-    classes: Dict[str, int] = {}
+    devices: Dict[str, ConnectedDevice] = {}
     try:
-        while radio.value:
-            search_params = DeviceSearchParams(
-                ctypes.sizeof(DeviceSearchParams),
-                False,
-                False,
-                False,
-                True,
-                False,
-                0,
-                radio,
-            )
-            device_info = BluetoothDeviceInfo()
-            device_info.dwSize = ctypes.sizeof(BluetoothDeviceInfo)
-            device_search = bluetooth.BluetoothFindFirstDevice(
-                ctypes.byref(search_params), ctypes.byref(device_info),
-            )
-            if device_search:
-                try:
-                    while True:
-                        if device_info.fConnected:
-                            classes[f"{device_info.Address:012X}"] = device_info.ulClassofDevice
-                        device_info.dwSize = ctypes.sizeof(BluetoothDeviceInfo)
-                        if not bluetooth.BluetoothFindNextDevice(
-                            device_search, ctypes.byref(device_info),
-                        ):
-                            break
-                finally:
-                    bluetooth.BluetoothFindDeviceClose(device_search)
-
-            next_radio = wintypes.HANDLE()
-            if not bluetooth.BluetoothFindNextRadio(
-                radio_search, ctypes.byref(next_radio),
-            ):
-                kernel32.CloseHandle(radio)
-                radio = next_radio
-                break
-            kernel32.CloseHandle(radio)
-            radio = next_radio
+        while True:
+            if info.fConnected and (info.fRemembered or info.fAuthenticated):
+                devices[f"{info.Address:012X}"] = ConnectedDevice(
+                    info.szName, kind_from_class(info.ulClassofDevice)
+                )
+            info.dwSize = ctypes.sizeof(BluetoothDeviceInfo)
+            if not bluetooth.BluetoothFindNextDevice(search, ctypes.byref(info)):
+                return devices
     finally:
-        if radio.value:
-            kernel32.CloseHandle(radio)
-        bluetooth.BluetoothFindRadioClose(radio_search)
-
-    return classes
+        bluetooth.BluetoothFindDeviceClose(search)
 
 
 def _extract_bluetooth_address(device_id: str) -> Optional[str]:
-    """Return a Bluetooth hardware address embedded in a Windows PnP ID."""
-    match = re.search(r"DEV_([0-9A-F]{12})", device_id, re.IGNORECASE)
-    return match.group(1).upper() if match else None
+    """Return the Bluetooth address in the Windows PnP ID of a device or service."""
+    # Device: BTHENUM\DEV_<address>\...  Service: BTHENUM\{...}\...&<address>_C00000000
+    match = re.search(
+        r"DEV_([0-9A-F]{12})(?![0-9A-F])|&([0-9A-F]{12})_C[0-9A-F]{8}", device_id, re.IGNORECASE
+    )
+    return (match.group(1) or match.group(2)).upper() if match else None
 
 
-def _is_connected_bluetooth_device(device_id: str, addresses: set[str]) -> bool:
-    """Match a Bluetooth PnP node to an address Windows reports as connected."""
-    address = _extract_bluetooth_address(device_id)
-    return bool(address and address in addresses)
+def _join_windows_details(
+    connected: Dict[str, ConnectedDevice],
+    nodes: Iterable[Tuple[str, str, Optional[int]]],
+) -> DeviceMap:
+    """Add names and battery levels from (PnP ID, name, level) to connected devices.
+
+    A headset's level is stored on its Hands-Free service, not on the device.
+    """
+    names: Dict[str, str] = {}
+    levels: Dict[str, int] = {}
+    for device_id, name, level in nodes:
+        address = _extract_bluetooth_address(device_id)
+        if address not in connected:
+            continue
+        # Services have names like "Headset Hands-Free AG"; the device has its own.
+        if name and "\\DEV_" in device_id.upper():
+            names[address] = name
+        if level is not None:
+            levels[address] = min(level, levels.get(address, level))
+
+    devices: DeviceMap = {}
+    for address, device in connected.items():
+        name = names.get(address) or device.name or "Bluetooth device"
+        level = levels.get(address) if device.level is None else device.level
+        devices[address] = (name, level, device.kind or device_kind(name))
+    return devices
 
 
 def _read_batteries_windows() -> DeviceMap:
-    """Read properties for connected Bluetooth devices using Windows APIs."""
+    """Read connected Bluetooth devices with their names and battery levels."""
+    connected = _connected_devices()
+    nodes: list[Tuple[str, str, Optional[int]]] = []
+    if connected:
+        try:
+            nodes = _windows_bluetooth_nodes(connected)
+        except Exception as error:  # the devices themselves are already known
+            log_failure("Windows battery properties", error)
+    return _join_windows_details(connected, nodes)
+
+
+def _windows_bluetooth_nodes(
+    addresses: Container[str],
+) -> list[Tuple[str, str, Optional[int]]]:
+    """Return (PnP ID, name, battery level) for the given devices and their services."""
     if sys.platform != "win32":
         raise RuntimeError("The Windows Bluetooth reader can only run on Windows.")
 
@@ -310,14 +363,6 @@ def _read_batteries_windows() -> DeviceMap:
         dword_pointer, wintypes.LPCWSTR, wintypes.DWORD,
     ]
     cfg.CM_Locate_DevNodeW.restype = wintypes.DWORD
-    cfg.CM_Get_Parent.argtypes = [
-        dword_pointer, wintypes.DWORD, wintypes.DWORD,
-    ]
-    cfg.CM_Get_Parent.restype = wintypes.DWORD
-    cfg.CM_Get_Device_IDW.argtypes = [
-        wintypes.DWORD, wintypes.LPWSTR, wintypes.ULONG, wintypes.DWORD,
-    ]
-    cfg.CM_Get_Device_IDW.restype = wintypes.DWORD
     cfg.CM_Get_DevNode_PropertyW.argtypes = [
         wintypes.DWORD,
         ctypes.POINTER(PropertyKey),
@@ -334,7 +379,7 @@ def _read_batteries_windows() -> DeviceMap:
         ctypes.byref(required_chars), None, present_only,
     )
     if result != 0 or required_chars.value == 0:
-        return {}
+        return []
 
     device_ids = ctypes.create_unicode_buffer(required_chars.value)
     result = cfg.CM_Get_Device_ID_ListW(
@@ -359,93 +404,20 @@ def _read_batteries_windows() -> DeviceMap:
             return None, None
         return buffer.raw[:buffer_size.value], property_type.value
 
-    def get_device_chain(node: int, device_id: str) -> list[tuple[int, str]]:
-        chain = []
-        for _ in range(8):
-            chain.append((node, device_id))
-            parent = wintypes.DWORD(0)
-            if cfg.CM_Get_Parent(ctypes.byref(parent), node, 0) != 0:
-                break
-            node = parent.value
-            parent_id = ctypes.create_unicode_buffer(512)
-            if cfg.CM_Get_Device_IDW(node, parent_id, len(parent_id), 0) != 0:
-                break
-            device_id = parent_id.value
-        return chain
-
-    devices: DeviceMap = {}
-    reported_kinds = _connected_device_kinds()
-    connected_addresses = set(reported_kinds)
-
+    nodes: list[Tuple[str, str, Optional[int]]] = []
     for device_id in device_ids[:required_chars.value].split("\0"):
-        # Configuration Manager includes present but disconnected paired devices.
-        # Match Bluetooth PnP nodes against Windows' live connection state.
         if not device_id.upper().startswith(("BTHENUM\\", "BTHLE\\", "BTH\\")):
             continue
-
+        if _extract_bluetooth_address(device_id) not in addresses:
+            continue
         node = wintypes.DWORD(0)
-        result = cfg.CM_Locate_DevNodeW(ctypes.byref(node), device_id, 0)
-        if result != 0:
+        if cfg.CM_Locate_DevNodeW(ctypes.byref(node), device_id, 0) != 0:
             continue
-        chain = get_device_chain(node.value, device_id)
-        if not any(
-            _is_connected_bluetooth_device(parent_id, connected_addresses)
-            for _parent_node, parent_id in chain
-        ):
-            continue
-
-        address = next(
-            (
-                candidate
-                for _parent_node, parent_id in chain
-                if (candidate := _extract_bluetooth_address(parent_id)) is not None
-            ),
-            None,
-        )
-        if address is None:
-            continue
-
-        # Bluetooth service nodes may not carry the friendly name or battery
-        # property; Windows often exposes those on an ancestor device node.
-        name = "Bluetooth device"
-        level: Optional[int] = None
-        for parent_node, _parent_id in chain:
-            name_raw, _ = get_property(parent_node, friendly_name_key)
-            if name_raw:
-                candidate_name = name_raw.decode(
-                    "utf-16-le", errors="replace"
-                ).rstrip("\0").strip()
-                candidate_name = (
-                    candidate_name.replace("Hands-Free HF", "")
-                    .replace("Hands-Free AG", "")
-                    .strip()
-                )
-                if (
-                    name == "Bluetooth device"
-                    and candidate_name
-                    and candidate_name != "Bluetooth device"
-                ):
-                    name = candidate_name
-
-            battery_raw, battery_type = get_property(parent_node, battery_key)
-            level = _parse_battery_level(battery_raw, battery_type)
-            if level is not None:
-                break
-
-        previous = devices.get(address)
-        if previous is not None:
-            previous_name, previous_level, _previous_kind = previous
-            if level is None:
-                level = previous_level
-            elif previous_level is not None:
-                level = min(level, previous_level)
-            if name == "Bluetooth device":
-                name = previous_name
-
-        kind = reported_kinds.get(address) or device_kind(name)
-        devices[address] = (name, level, kind)
-
-    return devices
+        name_raw, _ = get_property(node.value, friendly_name_key)
+        name = (name_raw or b"").decode("utf-16-le", errors="replace").rstrip("\0").strip()
+        level = _parse_battery_level(*get_property(node.value, battery_key))
+        nodes.append((device_id, name, level))
+    return nodes
 
 
 def _parse_battery_level(raw: Optional[bytes], property_type: Optional[int]) -> Optional[int]:
@@ -475,13 +447,15 @@ def read_batteries(include_nearby: bool = False) -> DeviceMap:
         if not include_nearby:
             raise
         devices = {}
+    if not include_nearby:
+        return devices
 
     try:
         from ble_scanner import normalize_device_identifier, scan_ble_devices_sync
 
         ble_devices = scan_ble_devices_sync(
             connected_addresses=frozenset(devices),
-            include_nearby=include_nearby,
+            include_nearby=True,
         )
     except Exception as error:
         log_failure("BLE scan", error)
@@ -493,8 +467,6 @@ def read_batteries(include_nearby: bool = False) -> DeviceMap:
         identifier = normalize_device_identifier(address)
         previous = devices.get(identifier)
         if previous is None:
-            if not include_nearby:
-                continue
             devices[identifier] = (name, level, device_kind(name))
             continue
 

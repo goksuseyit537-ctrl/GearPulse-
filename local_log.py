@@ -55,10 +55,15 @@ def log_failure(operation: str, error: Exception) -> None:
                     "%(asctime)s %(levelname)s %(message)s"
                 ))
                 # Exception text/tracebacks can contain Bluetooth addresses or
-                # device names. Keep only the exception class and fixed context.
+                # device names. Keep only the exception class, the numeric
+                # Windows error code and fixed context.
+                code = getattr(error, "winerror", None)
+                reason = type(error).__name__
+                if isinstance(code, int):
+                    reason += f" (Windows error {code & 0xFFFFFFFF:#x})"
                 record = logging.LogRecord(
                     "gearpulse", logging.ERROR, "", 0,
-                    "%s: %s", (operation, type(error).__name__), None,
+                    "%s: %s", (operation, reason), None,
                 )
                 handler.emit(record)
             finally:
