@@ -82,21 +82,34 @@ class PrivacyScannerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class PrivacyReaderTests(unittest.TestCase):
-    def test_default_merge_excludes_stranger_and_keeps_connected_battery(self):
+    def test_default_shows_connected_devices_without_scanning(self):
+        connected = {CONNECTED: ("My headphones", 75, "headset")}
+        with (
+            patch.object(gearpulse.sys, "platform", "win32"),
+            patch.object(gearpulse, "_read_batteries_windows", return_value=connected),
+            patch.object(ble_scanner, "scan_ble_devices_sync") as scan,
+        ):
+            self.assertEqual(gearpulse.read_batteries(), connected)
+        scan.assert_not_called()
+
+    def test_opt_in_adds_strangers_and_keeps_connected_devices(self):
         with (
             patch.object(gearpulse.sys, "platform", "win32"),
             patch.object(gearpulse, "_read_batteries_windows", return_value={
-                CONNECTED: ("My headphones", None, "headset"),
+                CONNECTED: ("My headphones", 75, "headset"),
             }),
             patch.object(ble_scanner, "scan_ble_devices_sync", return_value=[
-                ("AA:BB:CC:DD:EE:FF", "My headphones", 75),
+                ("AA:BB:CC:DD:EE:FF", "My headphones", None),
                 ("11:22:33:44:55:66", "Nearby phone", None),
             ]) as scan,
         ):
-            result = gearpulse.read_batteries()
-        self.assertEqual(result, {CONNECTED: ("My headphones", 75, "headset")})
+            result = gearpulse.read_batteries(include_nearby=True)
+        self.assertEqual(result, {
+            CONNECTED: ("My headphones", 75, "headset"),
+            NEARBY: ("Nearby phone", None, "phone"),
+        })
         scan.assert_called_once_with(
-            connected_addresses=frozenset({CONNECTED}), include_nearby=False,
+            connected_addresses=frozenset({CONNECTED}), include_nearby=True,
         )
 
     def test_connected_reader_failure_does_not_scan_by_default(self):
@@ -128,7 +141,7 @@ class PrivacyReaderTests(unittest.TestCase):
             patch.object(gearpulse, "_read_batteries_windows", return_value=expected.copy()),
             patch.object(ble_scanner, "scan_ble_devices_sync", side_effect=OSError("BLE failed")),
         ):
-            self.assertEqual(gearpulse.read_batteries(), expected)
+            self.assertEqual(gearpulse.read_batteries(include_nearby=True), expected)
 
     def test_sync_adapter_forwards_privacy_settings(self):
         with patch.object(ble_scanner, "scan_ble_devices", new=AsyncMock(return_value=[])) as scan:

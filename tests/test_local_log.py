@@ -28,6 +28,14 @@ class LocalLogTests(unittest.TestCase):
         self.assertNotIn("PRIVATE", text)
         self.assertNotIn("AA:BB", text)
 
+    def test_windows_error_code_is_kept_without_its_text(self):
+        error = OSError("PRIVATE")
+        error.winerror = 1306
+        local_log.log_failure("Bluetooth connection list", error)
+        text = self.path.read_text()
+        self.assertIn("Bluetooth connection list: OSError (Windows error 0x51a)", text)
+        self.assertNotIn("PRIVATE", text)
+
     def test_fallback_path_when_localappdata_is_unset(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(
             local_log.Path, "home", return_value=Path(self.root)
@@ -107,7 +115,7 @@ class ErrorReportingTests(unittest.TestCase):
             gearpulse, "_read_batteries_windows", return_value=devices
         ), patch.object(ble_scanner, "scan_ble_devices_sync", side_effect=RuntimeError()), \
              patch.object(gearpulse, "log_failure", create=True) as log:
-            self.assertEqual(gearpulse.read_batteries(), devices)
+            self.assertEqual(gearpulse.read_batteries(include_nearby=True), devices)
         self.assertEqual(log.call_args.args[0], "BLE scan")
 
     def test_scan_error_without_windows_devices_still_propagates(self):
@@ -116,7 +124,7 @@ class ErrorReportingTests(unittest.TestCase):
         ), patch.object(ble_scanner, "scan_ble_devices_sync", side_effect=RuntimeError()), \
              patch.object(gearpulse, "log_failure", create=True) as log:
             with self.assertRaises(RuntimeError):
-                gearpulse.read_batteries()
+                gearpulse.read_batteries(include_nearby=True)
         log.assert_called_once()
 
     def test_worker_error_is_logged_and_status_fallback_remains(self):

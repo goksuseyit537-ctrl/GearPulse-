@@ -14,12 +14,12 @@ A lightweight Windows taskbar companion for Bluetooth devices that Windows repor
 - Every device type has its own symbol in the same style: headset, mouse, keyboard, controller, phone, speaker and microphone. A Bluetooth sign stands for a device whose type is unknown.
 - GearPulse uses the type the device itself reports to Windows and falls back to its name only when it reports none. A "SteelSeries Aerox 3" is recognised as a mouse if it reports itself as one.
 - Follows the light or dark taskbar and the display scaling. It never takes the focus and hides while a fullscreen game or video covers the taskbar's screen.
-- By default, only Bluetooth devices reported as connected by Windows appear, including devices without a readable battery value.
+- By default, only paired Bluetooth devices reported as connected by Windows appear, including devices without a readable battery value.
 - The tray menu's **Show nearby BLE devices (discovery only)** option adds nearby advertisers. It is off at every launch. GearPulse never opens a BLE connection to those unconnected devices.
 - Hover over the display to see the device names.
 - Tray menu actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
-- Refreshes Bluetooth discovery and battery information automatically; BLE scanning runs in the background so the tray interface stays responsive.
+- Refreshes devices and battery information automatically in the background, so the tray interface stays responsive.
 - No analytics or account required. GearPulse does not send device data over the internet.
 
 ## Download
@@ -53,10 +53,10 @@ The percentage looks like normal taskbar text (white on a dark taskbar, dark on 
 ## Compatibility notes
 
 - GearPulse reads Windows battery properties and the standard BLE Battery Level characteristic. It cannot retrieve a percentage that the device does not expose or allow the app to read.
-- On Windows, GearPulse checks both the connected Bluetooth node and its parent device nodes for a battery percentage. If none exposes one, the device still appears with `no battery value`.
-- GearPulse uses BLE discovery to find connected devices that advertise, then reads their standard battery characteristic. It only opens BLE connections to addresses in Windows' connected-device list. Nearby discovery is optional and never authorizes battery connections to unconnected devices; these entries show `no battery value`.
-- A BLE device may be missed when it is not advertising, is out of range, or is not exposed by the Bluetooth adapter. Connected devices remain visible from Windows even when BLE discovery or a battery read fails. If Windows' connected-device reader fails, the default mode reports battery information unavailable rather than falling back to all nearby devices.
-- BLE Battery Level reads require the standard Battery Service to be exposed and accessible. Some devices require pairing, do not implement that service, or intentionally do not disclose battery percentage. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
+- Classic Bluetooth headsets report their percentage through their Hands-Free service; GearPulse reads it there. If a device exposes no percentage, it still appears with `no battery value`.
+- Connected BLE devices are asked for their standard battery characteristic directly, without a scan. GearPulse only does this for paired devices in Windows' connected-device list. Nearby discovery is optional and never authorizes battery connections to unconnected devices; these entries show `no battery value`.
+- If Windows' connected-device reader fails, the default mode reports battery information unavailable rather than falling back to all nearby devices.
+- BLE Battery Level reads require the standard Battery Service to be exposed and accessible. Some devices require pairing, do not implement that service, or intentionally do not disclose battery percentage. Devices connected by cable or through a 2.4 GHz USB receiver are not Bluetooth devices, so GearPulse does not show them.
 - Device names are used only to label devices in the app. The app does not upload them.
 - GearPulse currently supports Windows only.
 
@@ -67,7 +67,8 @@ computer in `%LOCALAPPDATA%\GearPulse\gearpulse.log`. If `LOCALAPPDATA` is not s
 GearPulse uses the current user's `AppData\Local\GearPulse` folder instead.
 The folder is created when an error is first recorded; nothing is uploaded.
 
-Each entry contains a timestamp, the failing operation and the exception class.
+Each entry contains a timestamp, the failing operation, the exception class and,
+if Windows gave one, its numeric error code.
 Device names, Bluetooth addresses, exception messages and tracebacks are not logged.
 The current log is limited to 128 KiB, with at most two rotated backups
 (`gearpulse.log.1` and `gearpulse.log.2`), about 384 KiB total.

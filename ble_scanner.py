@@ -15,6 +15,7 @@ from bleak import BleakClient, BleakScanner
 from local_log import log_failure
 
 
+BATTERY_SERVICE_UUID = "0000180f-0000-1000-8000-00805f9b34fb"
 BATTERY_LEVEL_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
 SCAN_SECONDS = 8.0
 CONNECTION_TIMEOUT = 8.0
