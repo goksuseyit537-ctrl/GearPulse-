@@ -136,6 +136,8 @@ class _StripWindow:
         self._placed = None
         self._visible = False
         self._menu_open = False
+        self._menu_had_focus = False
+        self._menu_unfocused_ticks = 0
         self._failure: Optional[Exception] = None
         self._tip_text = None
         self._bind()
@@ -239,6 +241,8 @@ class _StripWindow:
         declare(u, "DestroyMenu", w.BOOL, w.HMENU)
         declare(u, "TrackPopupMenuEx", ct.c_int, w.HMENU, w.UINT, ct.c_int, ct.c_int,
                 w.HWND, ct.c_void_p)
+        declare(u, "EndMenu", w.BOOL)
+        declare(u, "keybd_event", None, ct.c_ubyte, ct.c_ubyte, w.DWORD, ct.c_size_t)
         declare(u, "GetCursorPos", w.BOOL, P(w.POINT))
         declare(g, "CreateCompatibleDC", w.HDC, w.HDC)
         declare(g, "DeleteDC", w.BOOL, w.HDC)
@@ -317,6 +321,8 @@ class _StripWindow:
         if self._failure is not None:
             return
         try:
+            if self._menu_open:
+                self._close_lost_menu()
             if self._stopping.is_set():
                 self.user32.DestroyWindow(self.hwnd)
             else:
@@ -497,9 +503,15 @@ class _StripWindow:
                 u.AppendMenuW(menu, flags, index, item.text)
         point = self.w.POINT()
         u.GetCursorPos(ct.byref(point))
-        self._menu_open = True
+        self._menu_open, self._menu_had_focus, self._menu_unfocused_ticks = True, False, 0
         try:
-            u.SetForegroundWindow(self.hwnd)  # or the menu would not close again
+            # Without the focus the menu would ignore Esc and clicks elsewhere.
+            u.SetForegroundWindow(self.hwnd)
+            if u.GetForegroundWindow() != self.hwnd:
+                # Windows only lets the program with the latest input take the
+                # focus; releasing an unassigned key counts as such an input.
+                u.keybd_event(0xFC, 0, 0x2, 0)
+                u.SetForegroundWindow(self.hwnd)
             # RIGHTALIGN | BOTTOMALIGN | NONOTIFY | RETURNCMD
             chosen = u.TrackPopupMenuEx(
                 menu, 0x8 | 0x20 | 0x80 | 0x100, point.x, point.y, self.hwnd, None
@@ -509,6 +521,15 @@ class _StripWindow:
             u.DestroyMenu(menu)
         if chosen > 0:
             items[chosen - 1](None)
+
+    def _close_lost_menu(self) -> None:
+        """Never leave a menu behind when another window has the focus."""
+        if self.user32.GetForegroundWindow() == self.hwnd:
+            self._menu_had_focus, self._menu_unfocused_ticks = True, 0
+            return
+        self._menu_unfocused_ticks += 1
+        if self._menu_had_focus or self._menu_unfocused_ticks * self.TICK_MS >= 5000:
+            self.user32.EndMenu()
 
     # --- Free space on the taskbar ---------------------------------------------
 
