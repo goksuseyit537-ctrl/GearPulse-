@@ -118,7 +118,8 @@ def make_strip_image(
 
     # A window pixel with alpha 0 lets clicks through. Alpha 1 is invisible but
     # keeps the whole strip usable for hovering and the right-click menu.
-    image = Image.new("RGBA", (width, height), (0, 0, 0, 1))
+    # It has the text's color, or the soft edges of the text would turn grey.
+    image = Image.new("RGBA", (width, height), (*glyph_color(light)[:3], 1))
     draw = ImageDraw.Draw(image)
     middle = height / 2
     x = padding
@@ -135,7 +136,7 @@ def make_strip_image(
 def make_tray_icon(level: Optional[int], kind: str, light: bool = False) -> Image.Image:
     """Render a square tray icon: glyph above the number, never overlapping."""
     size = 64
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    image = Image.new("RGBA", (size, size), (*glyph_color(light)[:3], 0))
     draw = ImageDraw.Draw(image)
     if level is None:
         _draw_glyph(draw, (size / 2, size / 2), kind, 60, glyph_color(light))
