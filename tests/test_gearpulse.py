@@ -90,7 +90,7 @@ class DeviceDisplayTests(unittest.TestCase):
             patch.object(gearpulse, "_read_batteries_windows", return_value=windows_devices),
             patch("ble_scanner.scan_ble_devices_sync", return_value=ble_devices),
         ):
-            result = gearpulse.read_batteries()
+            result = gearpulse.read_batteries(include_nearby=True)
 
         self.assertEqual(
             result,
