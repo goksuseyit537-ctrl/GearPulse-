@@ -4,6 +4,14 @@
 
 **Your gaming gear. Always charged.**
 
+<a href="https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest/download/GearPulse.exe"><img src="assets/download-windows.png" width="340" alt="Download GearPulse for Windows"></a>
+
+Free. Windows may show a warning on first start because the app is not code-signed.
+
+<img src="assets/demo.gif" width="800" alt="Animation: a headset at 46%, a mouse at 80% and a controller at 38% appear on the Windows taskbar. Later the controller drops to 20% and its number turns red.">
+
+<sub>Illustration with example values, not a screen recording.</sub>
+
 A lightweight Windows taskbar companion for Bluetooth devices that Windows reports as connected. It shows battery levels from Windows and Bluetooth Low Energy (BLE) when a connected device exposes them.
 
 </div>
