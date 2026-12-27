@@ -620,11 +620,8 @@ def refresh_devices(app: TrayApp) -> None:
     """Read devices, keep one tray icon per device, and warn on low batteries."""
     global warned_devices
     devices = read_batteries()
-    active_keys = {
-        device_icon_key(identifier, kind)
-        for identifier, (_name, _level, kind) in devices.items()
-    }
-    warned_devices.intersection_update(active_keys)
+    # Missing devices or battery readings do not mean the battery was charged.
+    # Keep warnings until a measured level above LOW_BATTERY resets them below.
 
     app.update(devices)
 
