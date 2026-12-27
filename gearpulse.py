@@ -380,7 +380,7 @@ def _load_font(size: int) -> ImageFont.ImageFont:
 
 
 def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
-    """Render a device glyph above a prominent percentage in a 64px tray icon."""
+    """Render a device glyph beside its battery percentage in a 64px tray icon."""
     scale = 4
     image = Image.new("RGBA", (64 * scale, 64 * scale), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -390,34 +390,25 @@ def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
     dark = (15, 23, 42, 255)
     p = lambda n: n * scale
 
-    draw.rounded_rectangle(
-        (p(3), p(3), p(57), p(53)),
-        radius=p(11),
-        fill=dark,
-        outline=color,
-        width=p(3),
-    )
-    draw.rounded_rectangle((p(56), p(18), p(62), p(38)), radius=p(2), fill=color)
-
     if kind == "headset":
-        draw.arc((p(22), p(3), p(42), p(22)), start=180, end=360, fill=white, width=p(3))
-        draw.rounded_rectangle((p(19), p(12), p(25), p(21)), radius=p(2), fill=color, outline=white, width=p(1))
-        draw.rounded_rectangle((p(39), p(12), p(45), p(21)), radius=p(2), fill=color, outline=white, width=p(1))
+        draw.arc((p(4), p(5), p(25), p(34)), start=180, end=360, fill=white, width=p(4))
+        draw.rounded_rectangle((p(2), p(18), p(8), p(34)), radius=p(2), fill=color, outline=white, width=p(1))
+        draw.rounded_rectangle((p(25), p(18), p(31), p(34)), radius=p(2), fill=color, outline=white, width=p(1))
     elif kind == "controller":
-        draw.rounded_rectangle((p(18), p(7), p(46), p(20)), radius=p(5), fill=dark, outline=white, width=p(2))
-        draw.rounded_rectangle((p(21), p(12), p(27), p(14)), radius=p(1), fill=white)
-        draw.rounded_rectangle((p(23), p(10), p(25), p(16)), radius=p(1), fill=white)
-        draw.ellipse((p(33), p(10), p(37), p(14)), fill=color)
-        draw.ellipse((p(39), p(14), p(43), p(18)), fill=color)
+        draw.rounded_rectangle((p(2), p(12), p(31), p(31)), radius=p(6), fill=dark, outline=white, width=p(2))
+        draw.rounded_rectangle((p(6), p(19), p(13), p(21)), radius=p(1), fill=white)
+        draw.rounded_rectangle((p(8), p(16), p(10), p(24)), radius=p(1), fill=white)
+        draw.ellipse((p(19), p(17), p(23), p(21)), fill=color)
+        draw.ellipse((p(25), p(22), p(29), p(26)), fill=color)
     elif kind == "phone":
-        draw.rounded_rectangle((p(24), p(4), p(40), p(22)), radius=p(3), fill=(51, 65, 85, 255), outline=white, width=p(2))
-        draw.rounded_rectangle((p(27), p(7), p(37), p(18)), radius=p(2), fill=color)
-        draw.ellipse((p(31), p(19), p(33), p(21)), fill=white)
+        draw.rounded_rectangle((p(7), p(5), p(27), p(36)), radius=p(3), fill=(51, 65, 85, 255), outline=white, width=p(2))
+        draw.rounded_rectangle((p(10), p(9), p(24), p(30)), radius=p(2), fill=color)
+        draw.ellipse((p(15), p(32), p(19), p(35)), fill=white)
     else:
         draw.line(
-            ((p(32), p(4)), (p(32), p(22)), (p(41), p(17)), (p(32), p(13)), (p(41), p(9)), (p(32), p(4))),
+            ((p(14), p(4)), (p(14), p(36)), (p(29), p(26)), (p(14), p(20)), (p(29), p(12)), (p(14), p(4))),
             fill=white,
-            width=p(3),
+            width=p(4),
             joint="curve",
         )
 
@@ -427,12 +418,12 @@ def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
         font = _load_font(font_size * scale)
         while font_size > 16:
             bounds = draw.textbbox((0, 0), value, font=font, stroke_width=p(1))
-            if bounds[2] - bounds[0] <= p(50) and bounds[3] - bounds[1] <= p(30):
+            if bounds[2] - bounds[0] <= p(44) and bounds[3] - bounds[1] <= p(30):
                 break
             font_size -= 1
             font = _load_font(font_size * scale)
         draw.text(
-            (p(30), p(38)),
+            (p(41), p(22)),
             value,
             font=font,
             fill=white,
@@ -441,14 +432,13 @@ def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
             stroke_fill=dark,
         )
 
-    # The charge bar supplements the number with a quick color-coded cue.
-    draw.rounded_rectangle((p(7), p(55), p(57), p(62)), radius=p(3), fill=(51, 65, 85, 255))
+    draw.rounded_rectangle((p(3), p(44), p(61), p(52)), radius=p(3), fill=(51, 65, 85, 255))
     if level is None:
-        draw.rounded_rectangle((p(26), p(56), p(38), p(61)), radius=p(2), fill=color)
+        draw.rounded_rectangle((p(28), p(45), p(36), p(51)), radius=p(2), fill=color)
     else:
-        right = p(7) + int(p(50) * max(0, min(100, int(level))) / 100)
-        if right > p(7):
-            draw.rounded_rectangle((p(7), p(55), right, p(62)), radius=p(3), fill=color)
+        right = p(3) + int(p(58) * max(0, min(100, int(level))) / 100)
+        if right > p(3):
+            draw.rounded_rectangle((p(3), p(44), right, p(52)), radius=p(3), fill=color)
 
     return image.resize((64, 64), Image.Resampling.LANCZOS)
 

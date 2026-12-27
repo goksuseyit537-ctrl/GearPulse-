@@ -38,7 +38,7 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse device icons.
 5. Hover over an icon to see that device's name, battery level (when available), and device counts. Right-click any GearPulse icon to refresh all devices or quit.
 
-GearPulse displays one icon per currently connected Bluetooth device, with a large, high-contrast battery percentage and a colored charge bar. Disconnected or merely paired devices are not shown. Connected devices without a readable percentage remain visible and are marked as having no battery value in the tooltip.
+GearPulse displays one icon per currently connected Bluetooth device, with its device symbol on the left and battery percentage on the right, plus a colored charge bar. Disconnected or merely paired devices are not shown. Connected devices without a readable percentage remain visible and are marked as having no battery value in the tooltip.
 
 ## Battery colors
 

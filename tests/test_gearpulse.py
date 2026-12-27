@@ -25,8 +25,8 @@ class DeviceDisplayTests(unittest.TestCase):
                 pixels = icon.load()
                 visible_number_pixels = sum(
                     1
-                    for x in range(icon.width)
-                    for y in range(6, 14)
+                    for x in range(7, icon.width)
+                    for y in range(14)
                     if pixels[x, y][3] > 200 and min(pixels[x, y][:3]) > 170
                 )
                 self.assertGreater(visible_number_pixels, 8)
