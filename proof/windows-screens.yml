@@ -1,0 +1,49 @@
+name: TEMP Windows screens
+on:
+  push:
+    branches: [tmp/windows-screens]
+permissions:
+  contents: read
+jobs:
+  screens:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: python -m pip install -q -r requirements.txt
+      - run: python -m unittest discover -s tests
+        continue-on-error: true
+      - shell: pwsh
+        continue-on-error: true
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          if ('${{ matrix.os }}' -eq 'windows-11-arm') {
+            reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\OOBE /v DisablePrivacyExperience /t REG_DWORD /d 1 /f
+            reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE /v PrivacyConsentStatus /t REG_DWORD /d 1 /f
+            Get-Process | Where-Object { $_.Name -match 'WWAHost|CloudExperience|OOBE' } | ForEach-Object { $_.Name; Stop-Process $_ -Force }
+            Start-Sleep 5; Stop-Process -Name explorer -Force; Start-Sleep 20
+            (Get-Process).Name | Sort-Object -Unique | Out-String -Width 4000
+          }
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "resolution: $_" }
+          mkdir base | Out-Null
+          foreach ($f in 'gearpulse.py','ble_scanner.py','local_log.py') { git show "ff0c689:$f" | Out-File "base/$f" -Encoding utf8 }
+          $s = New-Object -ComObject Shell.Application; $s.MinimizeAll()
+          python -u proof/shoot.py
+      - shell: pwsh
+        continue-on-error: true
+        run: |
+          pip install -q pyinstaller
+          pyinstaller --clean --noconfirm --onefile --windowed --collect-submodules bleak --collect-submodules winrt --name GearPulse gearpulse.py 2>&1 | Select-Object -Last 1
+          $env:LOCALAPPDATA = "$PWD\\la"; mkdir la | Out-Null
+          $q = Start-Process dist/GearPulse.exe -PassThru; Start-Sleep 25
+          "EXE running: $(-not $q.HasExited)"; if (Test-Path la/GearPulse/gearpulse.log) { "EXELOG"; Get-Content la/GearPulse/gearpulse.log } else { "EXELOG none" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "shots-${{ matrix.os }}", path: shots}
