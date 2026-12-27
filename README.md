@@ -4,18 +4,18 @@
 
 **Your gaming gear. Always charged.**
 
-A lightweight desktop companion that detects Bluetooth devices, including phones, wireless headphones, and controllers, and shows battery levels when the device and operating system expose them.
+A lightweight Windows tray companion that combines nearby Bluetooth Low Energy (BLE) discovery with Windows' connected Bluetooth device information. It shows battery levels when a device exposes them.
 
 </div>
 
 ## Features
 
 - No dashboard or regular app window; GearPulse runs in the Windows system tray.
-- Windows shows a separate tray icon only for Bluetooth devices Windows reports as currently connected; devices without a readable battery value remain visible while connected.
+- Nearby BLE advertisers and connected Bluetooth devices reported by Windows are shown as separate device entries, including devices without a readable battery value.
 - The Windows icon shows the device's battery percentage when available; hover to see its name and device counts.
 - Tray menu actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
-- Checks connection and battery state every 30 seconds to remove disconnected devices promptly.
+- Refreshes Bluetooth discovery and battery information automatically; BLE scanning runs in the background so the tray interface stays responsive.
 - No analytics or account required. GearPulse does not send device data over the internet.
 
 ## Download
@@ -38,7 +38,7 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse device icons.
 5. Hover over an icon to see that device's name, battery level (when available), and device counts. Right-click any GearPulse icon to refresh all devices or quit.
 
-GearPulse displays one icon per currently connected Bluetooth device, with its device symbol on the left and battery percentage on the right, plus a colored charge bar. Disconnected or merely paired devices are not shown. Connected devices without a readable percentage remain visible and are marked as having no battery value in the tooltip.
+GearPulse displays one icon per detected device, with its device symbol on the left and battery percentage on the right, plus a colored charge bar. Nearby BLE devices are detected while they advertise; Windows' connected-device list also contributes Bluetooth devices that are not found in the BLE scan. Devices without a readable percentage remain visible and are marked as having no battery value in the tooltip.
 
 ## Battery colors
 
@@ -50,10 +50,10 @@ GearPulse displays one icon per currently connected Bluetooth device, with its d
 
 ## Compatibility notes
 
-- GearPulse reads battery levels reported by the operating system. It cannot retrieve a percentage that the device or operating system does not provide.
+- GearPulse reads Windows battery properties and the standard BLE Battery Level characteristic. It cannot retrieve a percentage that the device does not expose or allow the app to read.
 - On Windows, GearPulse checks both the connected Bluetooth node and its parent device nodes for a battery percentage. If none exposes one, the device still appears with `no battery value`.
-- GearPulse does not actively scan for nearby devices. It lists Bluetooth device nodes Windows reports as connected, matched to the operating system's live Bluetooth connection state. Devices not exposed by Windows will not appear.
-- Bluetooth devices are the main target. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
+- GearPulse actively scans for nearby BLE advertisers. A BLE device may be missed when it is not advertising, is out of range, or is not exposed by the Bluetooth adapter. Windows' connected-device reader is retained as a second source for connected devices.
+- BLE Battery Level reads require the standard Battery Service to be exposed and accessible. Some devices require pairing, do not implement that service, or intentionally do not disclose battery percentage. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
 - Device names are used only to label devices in the app. The app does not upload them.
 - GearPulse currently supports Windows only.
 

@@ -21,8 +21,8 @@ APP_NAME = "GearPulse"
 REFRESH_SECONDS = 30
 LOW_BATTERY = 20
 
-# Device name -> (battery percentage, detected device type)
-DeviceMap = Dict[str, Tuple[Optional[int], str]]
+# Normalized Bluetooth identifier -> (display name, battery percentage, device type)
+DeviceMap = Dict[str, Tuple[str, Optional[int], str]]
 
 stop_requested = threading.Event()
 refresh_requested = threading.Event()
@@ -180,10 +180,16 @@ def _connected_bluetooth_addresses_windows() -> set[str]:
     return addresses
 
 
+def _extract_bluetooth_address(device_id: str) -> Optional[str]:
+    """Return a Bluetooth hardware address embedded in a Windows PnP ID."""
+    match = re.search(r"DEV_([0-9A-F]{12})", device_id, re.IGNORECASE)
+    return match.group(1).upper() if match else None
+
+
 def _is_connected_bluetooth_device(device_id: str, addresses: set[str]) -> bool:
     """Match a Bluetooth PnP node to an address Windows reports as connected."""
-    match = re.search(r"DEV_([0-9A-F]{12})", device_id, re.IGNORECASE)
-    return bool(match and match.group(1).upper() in addresses)
+    address = _extract_bluetooth_address(device_id)
+    return bool(address and address in addresses)
 
 
 def _read_batteries_windows() -> DeviceMap:
@@ -307,6 +313,17 @@ def _read_batteries_windows() -> DeviceMap:
         ):
             continue
 
+        address = next(
+            (
+                candidate
+                for _parent_node, parent_id in chain
+                if (candidate := _extract_bluetooth_address(parent_id)) is not None
+            ),
+            None,
+        )
+        if address is None:
+            continue
+
         # Bluetooth service nodes may not carry the friendly name or battery
         # property; Windows often exposes those on an ancestor device node.
         name = "Bluetooth device"
@@ -334,15 +351,18 @@ def _read_batteries_windows() -> DeviceMap:
             if level is not None:
                 break
 
-        kind = device_kind(name)
-
-        if name in devices:
-            previous = devices[name][0]
+        previous = devices.get(address)
+        if previous is not None:
+            previous_name, previous_level, _previous_kind = previous
             if level is None:
-                level = previous
-            elif previous is not None:
-                level = min(level, previous)
-        devices[name] = (level, kind)
+                level = previous_level
+            elif previous_level is not None:
+                level = min(level, previous_level)
+            if name == "Bluetooth device":
+                name = previous_name
+
+        kind = device_kind(name)
+        devices[address] = (name, level, kind)
 
     return devices
 
@@ -361,10 +381,41 @@ def _parse_battery_level(raw: Optional[bytes], property_type: Optional[int]) -> 
 
 
 def read_batteries() -> DeviceMap:
-    """Read Bluetooth battery levels on Windows."""
-    if sys.platform == "win32":
-        return _read_batteries_windows()
-    raise RuntimeError("GearPulse supports Windows only.")
+    """Merge Windows connected-device data with nearby BLE advertisements."""
+    if sys.platform != "win32":
+        raise RuntimeError("GearPulse supports Windows only.")
+
+    # Keep Windows' connected-device reader as a source in its own right.
+    # BLE scanning is additive, so a BLE scan failure does not hide devices
+    # already reported by Windows.
+    try:
+        devices = _read_batteries_windows()
+    except Exception:
+        devices = {}
+
+    try:
+        from ble_scanner import normalize_device_identifier, scan_ble_devices_sync
+
+        ble_devices = scan_ble_devices_sync()
+    except Exception:
+        if devices:
+            return devices
+        raise
+
+    for address, name, level in ble_devices:
+        identifier = normalize_device_identifier(address)
+        previous = devices.get(identifier)
+        if previous is None:
+            devices[identifier] = (name, level, device_kind(name))
+            continue
+
+        previous_name, previous_level, previous_kind = previous
+        merged_level = level if level is not None else previous_level
+        merged_name = previous_name if previous_name != "Bluetooth device" else name
+        merged_kind = previous_kind if previous_kind != "other" else device_kind(merged_name)
+        devices[identifier] = (merged_name, merged_level, merged_kind)
+
+    return devices
 
 
 def battery_color(level: int) -> tuple[int, int, int, int]:
@@ -495,13 +546,19 @@ class TrayApp:
         if status:
             desired["__status__"] = (status, None, "other")
         elif not devices:
-            desired["__status__"] = ("No connected Bluetooth devices", None, "other")
+            desired["__status__"] = ("No Bluetooth devices detected", None, "other")
         else:
             count = len(devices)
-            battery_count = sum(level is not None for level, _kind in devices.values())
-            for name, (level, kind) in devices.items():
-                key = device_icon_key(name, kind)
-                desired[key] = (f"{name} ({count} devices; {battery_count} with battery)", level, kind)
+            battery_count = sum(
+                level is not None for _name, level, _kind in devices.values()
+            )
+            for identifier, (name, level, kind) in devices.items():
+                key = device_icon_key(identifier, kind)
+                desired[key] = (
+                    f"{name} ({count} devices; {battery_count} with battery)",
+                    level,
+                    kind,
+                )
 
         with self.lock:
             for key in list(self.icons):
@@ -538,8 +595,8 @@ class TrayApp:
                     daemon=True,
                 ).start()
 
-    def notify_low_battery(self, name: str, level: int, kind: str) -> None:
-        key = device_icon_key(name, kind)
+    def notify_low_battery(self, identifier: str, name: str, level: int, kind: str) -> None:
+        key = device_icon_key(identifier, kind)
         with self.lock:
             icon = self.icons.get(key)
         if icon is not None:
@@ -564,17 +621,17 @@ def refresh_devices(app: TrayApp) -> None:
     global warned_devices
     devices = read_batteries()
     active_keys = {
-        device_icon_key(name, kind)
-        for name, (_level, kind) in devices.items()
+        device_icon_key(identifier, kind)
+        for identifier, (_name, _level, kind) in devices.items()
     }
     warned_devices.intersection_update(active_keys)
 
     app.update(devices)
 
-    for name, (level, kind) in devices.items():
-        key = device_icon_key(name, kind)
+    for identifier, (name, level, kind) in devices.items():
+        key = device_icon_key(identifier, kind)
         if level is not None and level <= LOW_BATTERY and key not in warned_devices:
-            app.notify_low_battery(name, level, kind)
+            app.notify_low_battery(identifier, name, level, kind)
             warned_devices.add(key)
         elif level is not None and level > LOW_BATTERY:
             warned_devices.discard(key)

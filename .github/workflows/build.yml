@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/build.yml"
       - "gearpulse.py"
+      - "ble_scanner.py"
       - "requirements.txt"
       - "tests/**"
       - "assets/GearPulse.svg"
@@ -14,6 +15,7 @@ on:
     paths:
       - ".github/workflows/build.yml"
       - "gearpulse.py"
+      - "ble_scanner.py"
       - "requirements.txt"
       - "tests/**"
       - "assets/GearPulse.svg"
@@ -64,7 +66,7 @@ jobs:
           PY
 
       - name: Build Windows application
-        run: pyinstaller --clean --noconfirm --onefile --windowed --name GearPulse --icon=assets/GearPulse.ico gearpulse.py
+        run: pyinstaller --clean --noconfirm --onefile --windowed --collect-submodules bleak --collect-submodules winrt --name GearPulse --icon=assets/GearPulse.ico gearpulse.py
 
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4
