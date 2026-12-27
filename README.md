@@ -59,6 +59,23 @@ GearPulse displays one icon per detected device, with its device symbol on the l
 - Device names are used only to label devices in the app. The app does not upload them.
 - GearPulse currently supports Windows only.
 
+## Local diagnostic log
+
+Bluetooth reader, scan and background-refresh errors are recorded only on your
+computer in `%LOCALAPPDATA%\GearPulse\gearpulse.log`. If `LOCALAPPDATA` is not set,
+GearPulse uses the current user's `AppData\Local\GearPulse` folder instead.
+The folder is created when an error is first recorded; nothing is uploaded.
+
+Each entry contains a timestamp, the failing operation and the exception class.
+Device names, Bluetooth addresses, exception messages and tracebacks are not logged.
+The current log is limited to 128 KiB, with at most two rotated backups
+(`gearpulse.log.1` and `gearpulse.log.2`), about 384 KiB total.
+Repeated failures of the same operation are recorded at most once every five
+minutes. This also groups optional BLE battery-read failures across all devices,
+so devices without an accessible Battery Service do not fill the log.
+If the folder cannot be written or the disk is full, GearPulse continues without
+logging. You can delete these files; they are recreated for future errors.
+
 ## Run from source
 
 Requires Python 3.10 or newer.

@@ -12,6 +12,8 @@ from typing import Optional
 
 from bleak import BleakClient, BleakScanner
 
+from local_log import log_failure
+
 
 BATTERY_LEVEL_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
 SCAN_SECONDS = 8.0
@@ -56,8 +58,10 @@ async def read_battery_level(
                 return parse_battery_level(value)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as error:
             # Missing services, pairing requirements and connection failures are normal.
+            # One shared, throttled entry avoids logging every nearby device.
+            log_failure("BLE battery read", error)
             return None
 
 

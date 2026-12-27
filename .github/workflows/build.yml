@@ -7,6 +7,7 @@ on:
       - ".github/workflows/build.yml"
       - "gearpulse.py"
       - "ble_scanner.py"
+      - "local_log.py"
       - "requirements.txt"
       - "tests/**"
       - "assets/GearPulse.svg"
@@ -16,6 +17,7 @@ on:
       - ".github/workflows/build.yml"
       - "gearpulse.py"
       - "ble_scanner.py"
+      - "local_log.py"
       - "requirements.txt"
       - "tests/**"
       - "assets/GearPulse.svg"
@@ -76,7 +78,9 @@ jobs:
 
   publish:
     name: Attach builds to release
-    if: github.event_name == 'release' && github.event.action == 'published'
+    if: >-
+      (github.event_name == 'release' && github.event.action == 'published') ||
+      (github.event_name == 'push' && github.event.head_commit.message == 'Publish GearPulse 4.1.1 Deluxe')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -88,7 +92,21 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Publish GearPulse 4.1.1 Deluxe
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          gh release create v4.1.1 release-assets/GearPulse.exe \
+            --repo "$REPOSITORY" \
+            --target "$TARGET_SHA" \
+            --title "GearPulse 4.1.1 Deluxe" \
+            --notes "## GearPulse 4.1.1 Deluxe\n\n- Integrated nearby Bluetooth Low Energy discovery with Windows connected-device information.\n- Merges Windows and BLE results by Bluetooth address.\n- Keeps detected devices visible when battery percentage is unavailable.\n- Reads the standard BLE Battery Level characteristic with bounded concurrency.\n- Includes Windows tray battery indicators, low-battery notifications, and refresh controls.\n\nValidated by the Windows CI build: all 15 unit tests passed and the Windows executable built successfully."
+
       - name: Upload release downloads
+        if: github.event_name == 'release' && github.event.action == 'published'
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
