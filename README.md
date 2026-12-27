@@ -76,6 +76,6 @@ The GitHub Actions workflow in `.github/workflows/build.yml` builds the Windows 
 
 Made by **Turbo**.
 
-**AI assistance:** Code review, implementation suggestions, and repository changes in this development branch were assisted by **ChatGPT** (OpenAI). **Claude** (Anthropic) is also credited for AI assistance.
+**AI assistance:** Code review, implementation suggestions, and repository changes in this development branch were assisted by **ChatGPT** (OpenAI). **[Claude Code](https://claude.ai/code)** (Anthropic) is also credited for AI assistance.
 
 *AI assistants are credited here for transparency; they are not GitHub user accounts and do not appear as human contributors in GitHub's Contributors graph.*
