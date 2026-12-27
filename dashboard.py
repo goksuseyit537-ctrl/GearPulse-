@@ -144,7 +144,7 @@ class Dashboard:
         offset = len(rows) * HEIGHT
         for name, description in extras:
             canvas.create_rectangle(0, offset, WIDTH - 2, offset + 54, fill=CARD, outline=EDGE)
-            canvas.create_text(16, offset + 27, anchor="w", text=name[:40] + ("…" if len(name) > 40 else ""),
+            canvas.create_text(16, offset + 27, anchor="w", text=name[:40] + ("..." if len(name) > 40 else ""),
                                font=("Segoe UI", -14, "bold"), fill=INK, width=328)
             canvas.create_text(WIDTH - 16, offset + 27, anchor="e", text=description,
                                font=("Segoe UI", -13), fill=MUTED)
