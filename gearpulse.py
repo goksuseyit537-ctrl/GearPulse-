@@ -16,6 +16,8 @@ from typing import Dict, Optional, Tuple
 import pystray
 from PIL import Image, ImageDraw, ImageFont
 
+from local_log import log_failure
+
 
 APP_NAME = "GearPulse"
 REFRESH_SECONDS = 30
@@ -390,14 +392,16 @@ def read_batteries() -> DeviceMap:
     # already reported by Windows.
     try:
         devices = _read_batteries_windows()
-    except Exception:
+    except Exception as error:
+        log_failure("Windows battery reader", error)
         devices = {}
 
     try:
         from ble_scanner import normalize_device_identifier, scan_ble_devices_sync
 
         ble_devices = scan_ble_devices_sync()
-    except Exception:
+    except Exception as error:
+        log_failure("BLE scan", error)
         if devices:
             return devices
         raise
@@ -642,7 +646,8 @@ def background_worker(app: TrayApp) -> None:
     while not stop_requested.is_set():
         try:
             refresh_devices(app)
-        except Exception:
+        except Exception as error:
+            log_failure("Background refresh", error)
             # Show a neutral GearPulse status icon rather than keeping stale levels.
             app.update({}, status="Battery information unavailable")
 
