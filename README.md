@@ -50,7 +50,7 @@ GearPulse displays one icon per detected device, with its device symbol on the l
 
 ## Compatibility notes
 
-- GearPulse reads battery levels reported by the operating system. It cannot retrieve a percentage that the device or operating system does not provide.
+- GearPulse reads Windows battery properties and the standard BLE Battery Level characteristic. It cannot retrieve a percentage that the device does not expose or allow the app to read.
 - On Windows, GearPulse checks both the connected Bluetooth node and its parent device nodes for a battery percentage. If none exposes one, the device still appears with `no battery value`.
 - GearPulse actively scans for nearby BLE advertisers. A BLE device may be missed when it is not advertising, is out of range, or is not exposed by the Bluetooth adapter. Windows' connected-device reader is retained as a second source for connected devices.
 - BLE Battery Level reads require the standard Battery Service to be exposed and accessible. Some devices require pairing, do not implement that service, or intentionally do not disclose battery percentage. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
