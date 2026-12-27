@@ -1,11 +1,12 @@
-"""GearPulse: a tiny Bluetooth battery indicator for the Windows system tray.
+"""GearPulse: a tiny Bluetooth battery indicator for the Windows taskbar.
 
 There is intentionally no dashboard or normal application window. The app
-runs quietly in the Windows notification area.
+shows a small strip beside the Windows notification area and one tray icon.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
 import struct
 import sys
@@ -15,14 +16,14 @@ from contextlib import contextmanager
 from typing import Dict, Optional, Tuple
 
 import pystray
-from PIL import Image, ImageDraw, ImageFont
 
+from device_icons import LOW_BATTERY, level_text, make_tray_icon, taskbar_uses_light_theme
 from local_log import log_failure
+from taskbar_strip import TaskbarStrip
 
 
 APP_NAME = "GearPulse"
 REFRESH_SECONDS = 30
-LOW_BATTERY = 20
 _INSTANCE_MUTEX_NAME = r"Local\GearPulse.SingleInstance"
 
 # Normalized Bluetooth identifier -> (display name, battery percentage, device type)
@@ -31,10 +32,39 @@ DeviceMap = Dict[str, Tuple[str, Optional[int], str]]
 stop_requested = threading.Event()
 refresh_requested = threading.Event()
 warned_devices: set[str] = set()
+# Bluetooth identifier -> last type the device reported about itself
+known_kinds: Dict[str, str] = {}
+
+
+def kind_from_class(class_of_device: int) -> Optional[str]:
+    """Read the type a classic Bluetooth device reports about itself."""
+    major = (class_of_device >> 8) & 0x1F
+    minor = (class_of_device >> 2) & 0x3F
+    if major == 2:
+        return "phone"
+    if major == 4:  # audio/video
+        return {
+            1: "headset", 2: "headset", 6: "headset", 4: "microphone",
+            5: "speaker", 7: "speaker", 10: "speaker",
+        }.get(minor)
+    if major == 5:  # peripheral: game input in the low bits, keys/pointer above
+        if minor & 0x0F in (1, 2):
+            return "controller"
+        return {1: "keyboard", 2: "mouse", 3: "keyboard"}.get(minor >> 4)
+    return None
+
+
+def kind_from_appearance(appearance: int) -> Optional[str]:
+    """Read the type a Bluetooth Low Energy device reports about itself."""
+    exact = {
+        0x03C1: "keyboard", 0x03C2: "mouse", 0x03C3: "controller", 0x03C4: "controller",
+    }.get(appearance)
+    # The upper ten bits hold the category: phone, audio sink, wearable audio.
+    return exact or {1: "phone", 33: "speaker", 37: "headset"}.get(appearance >> 6)
 
 
 def device_kind(device_name: str, metadata: str = "") -> str:
-    """Classify a Bluetooth device for its own tray icon."""
+    """Classify a Bluetooth device by name when it does not report its type."""
     name = f"{device_name} {metadata}".casefold()
 
     controller_terms = (
@@ -68,11 +98,50 @@ def device_kind(device_name: str, metadata: str = "") -> str:
     # The standalone word "phone" must not match "microphone".
     if re.search(r"\bphone\b", name) or any(term in name for term in phone_terms):
         return "phone"
+    if re.search(r"\b(microphone|mikrofon)\b", name):
+        return "microphone"
+    if re.search(r"\b(speaker|soundbar|lautsprecher)\b", name):
+        return "speaker"
     return "other"
 
 
-def _connected_bluetooth_addresses_windows() -> set[str]:
-    """Return addresses Windows currently reports as connected, without scanning."""
+async def _connected_ble_kinds() -> Dict[str, Optional[str]]:
+    """Return address -> reported type of BLE devices Windows is connected to."""
+    from winrt.windows.devices.bluetooth import BluetoothConnectionStatus, BluetoothLEDevice
+    from winrt.windows.devices.enumeration import DeviceInformation
+
+    selector = BluetoothLEDevice.get_device_selector_from_connection_status(
+        BluetoothConnectionStatus.CONNECTED
+    )
+    kinds: Dict[str, Optional[str]] = {}
+    for info in await DeviceInformation.find_all_async_aqs_filter(selector):
+        device = await BluetoothLEDevice.from_id_async(info.id)
+        if device is not None:
+            with device:
+                kinds[f"{device.bluetooth_address:012X}"] = kind_from_appearance(
+                    device.appearance.raw_value
+                )
+    return kinds
+
+
+def _connected_device_kinds() -> Dict[str, Optional[str]]:
+    """Return every address Windows reports as connected and its reported type."""
+    kinds = {
+        address: kind_from_class(class_of_device)
+        for address, class_of_device in _connected_bluetooth_classes_windows().items()
+    }
+    try:
+        for address, kind in asyncio.run(_connected_ble_kinds()).items():
+            kinds[address] = kinds.get(address) or kind
+    except Exception as error:  # the classic list alone is still useful
+        log_failure("BLE connection list", error)
+    # One unanswered question must not change a device's picture or warn again.
+    known_kinds.update({address: kind for address, kind in kinds.items() if kind})
+    return {address: known_kinds.get(address) for address in kinds}
+
+
+def _connected_bluetooth_classes_windows() -> Dict[str, int]:
+    """Return connected addresses with their Class of Device, without scanning."""
     if sys.platform != "win32":
         raise RuntimeError("The Windows Bluetooth reader can only run on Windows.")
 
@@ -141,9 +210,9 @@ def _connected_bluetooth_addresses_windows() -> set[str]:
         ctypes.byref(radio_params), ctypes.byref(radio),
     )
     if not radio_search:
-        return set()
+        return {}
 
-    addresses: set[str] = set()
+    classes: Dict[str, int] = {}
     try:
         while radio.value:
             search_params = DeviceSearchParams(
@@ -165,7 +234,7 @@ def _connected_bluetooth_addresses_windows() -> set[str]:
                 try:
                     while True:
                         if device_info.fConnected:
-                            addresses.add(f"{device_info.Address:012X}")
+                            classes[f"{device_info.Address:012X}"] = device_info.ulClassofDevice
                         device_info.dwSize = ctypes.sizeof(BluetoothDeviceInfo)
                         if not bluetooth.BluetoothFindNextDevice(
                             device_search, ctypes.byref(device_info),
@@ -188,7 +257,7 @@ def _connected_bluetooth_addresses_windows() -> set[str]:
             kernel32.CloseHandle(radio)
         bluetooth.BluetoothFindRadioClose(radio_search)
 
-    return addresses
+    return classes
 
 
 def _extract_bluetooth_address(device_id: str) -> Optional[str]:
@@ -305,7 +374,8 @@ def _read_batteries_windows() -> DeviceMap:
         return chain
 
     devices: DeviceMap = {}
-    connected_addresses = _connected_bluetooth_addresses_windows()
+    reported_kinds = _connected_device_kinds()
+    connected_addresses = set(reported_kinds)
 
     for device_id in device_ids[:required_chars.value].split("\0"):
         # Configuration Manager includes present but disconnected paired devices.
@@ -372,7 +442,7 @@ def _read_batteries_windows() -> DeviceMap:
             if name == "Bluetooth device":
                 name = previous_name
 
-        kind = device_kind(name)
+        kind = reported_kinds.get(address) or device_kind(name)
         devices[address] = (name, level, kind)
 
     return devices
@@ -437,119 +507,17 @@ def read_batteries(include_nearby: bool = False) -> DeviceMap:
     return devices
 
 
-def battery_color(level: int) -> tuple[int, int, int, int]:
-    """Return the color used for the current battery range."""
-    if level <= LOW_BATTERY:
-        return (239, 68, 68, 255)       # red
-    if level <= 50:
-        return (245, 158, 11, 255)      # orange
-    return (34, 197, 94, 255)           # green
-
-
-def _load_font(size: int) -> ImageFont.ImageFont:
-    """Load a bold system font without adding a separate font dependency."""
-    candidates = (
-        "C:/Windows/Fonts/arialnb.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
-        "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Bold.otf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    )
-    for path in candidates:
-        try:
-            return ImageFont.truetype(path, size=size)
-        except OSError:
-            continue
-    try:
-        return ImageFont.load_default(size=size)
-    except TypeError:  # Pillow versions before sized default fonts
-        return ImageFont.load_default()
-
-
-def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
-    """Render a device glyph beside its battery percentage in a 64px tray icon."""
-    scale = 4
-    image = Image.new("RGBA", (64 * scale, 64 * scale), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(image)
-
-    color = (148, 163, 184, 255) if level is None else battery_color(max(0, min(100, int(level))))
-    white = (248, 250, 252, 255)
-    dark = (15, 23, 42, 255)
-    p = lambda n: n * scale
-
-    if kind == "headset":
-        draw.arc((p(4), p(5), p(25), p(34)), start=180, end=360, fill=white, width=p(4))
-        draw.rounded_rectangle((p(2), p(18), p(8), p(34)), radius=p(2), fill=color, outline=white, width=p(1))
-        draw.rounded_rectangle((p(25), p(18), p(31), p(34)), radius=p(2), fill=color, outline=white, width=p(1))
-    elif kind == "controller":
-        draw.rounded_rectangle((p(2), p(12), p(31), p(31)), radius=p(6), fill=dark, outline=white, width=p(2))
-        draw.rounded_rectangle((p(6), p(19), p(13), p(21)), radius=p(1), fill=white)
-        draw.rounded_rectangle((p(8), p(16), p(10), p(24)), radius=p(1), fill=white)
-        draw.ellipse((p(19), p(17), p(23), p(21)), fill=color)
-        draw.ellipse((p(25), p(22), p(29), p(26)), fill=color)
-    elif kind == "phone":
-        draw.rounded_rectangle((p(7), p(5), p(27), p(36)), radius=p(3), fill=(51, 65, 85, 255), outline=white, width=p(2))
-        draw.rounded_rectangle((p(10), p(9), p(24), p(30)), radius=p(2), fill=color)
-        draw.ellipse((p(15), p(32), p(19), p(35)), fill=white)
-    elif kind == "mouse":
-        draw.rounded_rectangle((p(7), p(5), p(27), p(36)), radius=p(9), fill=dark, outline=white, width=p(2))
-        draw.line((p(17), p(6), p(17), p(19)), fill=white, width=p(1))
-        draw.line((p(8), p(20), p(26), p(20)), fill=white, width=p(1))
-        draw.rounded_rectangle((p(15), p(10), p(19), p(17)), radius=p(2), fill=color)
-    elif kind == "keyboard":
-        draw.rounded_rectangle((p(2), p(10), p(31), p(32)), radius=p(3), fill=dark, outline=white, width=p(2))
-        for row in (15, 21):
-            for column in (7, 13, 19, 25):
-                draw.rectangle((p(column), p(row), p(column + 2), p(row + 2)), fill=white)
-        draw.rounded_rectangle((p(9), p(27), p(24), p(29)), radius=p(1), fill=color)
-    else:
-        draw.line(
-            ((p(14), p(4)), (p(14), p(36)), (p(29), p(26)), (p(14), p(20)), (p(29), p(12)), (p(14), p(4))),
-            fill=white,
-            width=p(4),
-            joint="curve",
-        )
-
-    if level is not None:
-        value = str(max(0, min(100, int(level))))
-        font_size = 42
-        font = _load_font(font_size * scale)
-        while font_size > 16:
-            bounds = draw.textbbox((0, 0), value, font=font, stroke_width=p(1))
-            if bounds[2] - bounds[0] <= p(44) and bounds[3] - bounds[1] <= p(30):
-                break
-            font_size -= 1
-            font = _load_font(font_size * scale)
-        draw.text(
-            (p(41), p(22)),
-            value,
-            font=font,
-            fill=white,
-            anchor="mm",
-            stroke_width=p(1),
-            stroke_fill=dark,
-        )
-
-    draw.rounded_rectangle((p(3), p(44), p(61), p(52)), radius=p(3), fill=(51, 65, 85, 255))
-    if level is None:
-        draw.rounded_rectangle((p(28), p(45), p(36), p(51)), radius=p(2), fill=color)
-    else:
-        right = p(3) + int(p(58) * max(0, min(100, int(level))) / 100)
-        if right > p(3):
-            draw.rounded_rectangle((p(3), p(44), right, p(52)), radius=p(3), fill=color)
-
-    return image.resize((64, 64), Image.Resampling.LANCZOS)
-
 def device_icon_key(name: str, kind: str) -> str:
     """Create a stable unique key for each connected Bluetooth device."""
     return f"{kind}:{name.casefold().strip()}"
 
 
 def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Optional[str] = None) -> str:
-    """Build the hover text for one device's tray icon."""
+    """Build the hover text for one device."""
     labels = {
         "controller": "Controller", "headset": "Headset", "phone": "Phone",
-        "mouse": "Mouse", "keyboard": "Keyboard", "other": "Bluetooth device",
+        "mouse": "Mouse", "keyboard": "Keyboard", "speaker": "Speaker",
+        "microphone": "Microphone", "other": "Bluetooth device",
     }
     if status:
         return f"{APP_NAME} - {status}"[:127]
@@ -558,13 +526,35 @@ def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Op
     return f"{APP_NAME} - {labels.get(kind, 'Bluetooth device')}: {name} - {level}%"[:127]
 
 
+_OVERVIEW_ICON = "__overview__"
+
+
+def format_overview(devices: DeviceMap) -> str:
+    """Build the hover text for all devices, one line each."""
+    return "\n".join(
+        f"{name}: {'no battery value' if level is None else level_text(level)}"
+        for name, level, _kind in devices.values()
+    )
+
+
 class TrayApp:
-    """Own one separate Windows tray icon per device."""
+    """Show devices on the taskbar strip, or as tray icons when that cannot fit."""
 
     def __init__(self) -> None:
         self.icons: Dict[str, pystray.Icon] = {}
         self.lock = threading.RLock()
         self.include_nearby = False
+        self._shown: Tuple[DeviceMap, Optional[str]] = ({}, None)
+        self._strip_available = True
+        self.strip = TaskbarStrip(self._menu, self._on_strip_available)
+
+    def _on_strip_available(self, available: bool) -> None:
+        """Switch between the strip and one tray icon per device."""
+        with self.lock:
+            if stop_requested.is_set() or available == self._strip_available:
+                return
+            self._strip_available = available
+            self.update(*self._shown)
 
     def _menu(self) -> pystray.Menu:
         return pystray.Menu(
@@ -587,12 +577,24 @@ class TrayApp:
 
     def update(self, devices: DeviceMap, status: Optional[str] = None) -> None:
         """Create/update the correct tray representation for the detected devices."""
-        # Show one icon per detected device in the Windows notification area.
+        with self.lock:
+            if stop_requested.is_set():
+                return
+            self._shown = (devices, status)
+            self._update_icons(devices, status)
+            self.strip.show(
+                [] if status else list(devices.values()), format_overview(devices)
+            )
+
+    def _update_icons(self, devices: DeviceMap, status: Optional[str]) -> None:
+        # The strip shows the devices, so a single icon for the menu is enough.
         desired: Dict[str, Tuple[str, Optional[int], str]] = {}
         if status:
-            desired["__status__"] = (status, None, "other")
+            desired["__status__"] = (status, None, "app")
         elif not devices:
-            desired["__status__"] = ("No Bluetooth devices detected", None, "other")
+            desired["__status__"] = ("No Bluetooth devices detected", None, "app")
+        elif self._strip_available:
+            desired[_OVERVIEW_ICON] = (format_overview(devices), None, "app")
         else:
             count = len(devices)
             battery_count = sum(
@@ -606,45 +608,45 @@ class TrayApp:
                     kind,
                 )
 
-        with self.lock:
-            for key in list(self.icons):
-                if key not in desired:
-                    try:
-                        self.icons[key].stop()
-                    except Exception:
-                        pass
-                    del self.icons[key]
+        for key in list(self.icons):
+            if key not in desired:
+                try:
+                    self.icons[key].stop()
+                except Exception:
+                    pass
+                del self.icons[key]
 
-            for key, (name, level, kind) in desired.items():
-                title = format_device_tooltip(
-                    name, level, kind, status if key == "__status__" else None
-                )
-                image = make_device_icon(level, kind)
+        light = taskbar_uses_light_theme()
+        for key, (name, level, kind) in desired.items():
+            title = name[:127] if key == _OVERVIEW_ICON else format_device_tooltip(
+                name, level, kind, status if key == "__status__" else None
+            )
+            image = make_tray_icon(level, kind, light)
 
-                if key in self.icons:
-                    self.icons[key].icon = image
-                    self.icons[key].title = title
-                    continue
+            if key in self.icons:
+                self.icons[key].icon = image
+                self.icons[key].title = title
+                continue
 
-                identifier = uuid.uuid5(uuid.NAMESPACE_URL, key).hex[:12]
-                icon = pystray.Icon(
-                    f"gearpulse-{identifier}",
-                    image,
-                    title,
-                    menu=self._menu(),
-                )
-                self.icons[key] = icon
-                # pystray documents that Windows tray loops may run in threads.
-                threading.Thread(
-                    target=icon.run,
-                    name=f"GearPulseTray-{identifier}",
-                    daemon=True,
-                ).start()
+            identifier = uuid.uuid5(uuid.NAMESPACE_URL, key).hex[:12]
+            icon = pystray.Icon(
+                f"gearpulse-{identifier}",
+                image,
+                title,
+                menu=self._menu(),
+            )
+            self.icons[key] = icon
+            # pystray documents that Windows tray loops may run in threads.
+            threading.Thread(
+                target=icon.run,
+                name=f"GearPulseTray-{identifier}",
+                daemon=True,
+            ).start()
 
     def notify_low_battery(self, identifier: str, name: str, level: int, kind: str) -> None:
         key = device_icon_key(identifier, kind)
         with self.lock:
-            icon = self.icons.get(key)
+            icon = self.icons.get(key) or self.icons.get(_OVERVIEW_ICON)
         if icon is not None:
             try:
                 icon.notify(f"{name}: {level}%", "GearPulse: low battery")
@@ -661,9 +663,11 @@ class TrayApp:
                 except Exception:
                     pass
             self.icons.clear()
+        self.strip.stop()
+
 
 def refresh_devices(app: TrayApp) -> None:
-    """Read devices, keep one tray icon per device, and warn on low batteries."""
+    """Read devices, show them, and warn once per device on low batteries."""
     global warned_devices
     include_nearby = app.include_nearby
     devices = read_batteries(include_nearby=include_nearby)
@@ -685,7 +689,7 @@ def refresh_devices(app: TrayApp) -> None:
 
 
 def background_worker(app: TrayApp) -> None:
-    """Poll Bluetooth devices in the background and refresh their individual icons."""
+    """Poll Bluetooth devices in the background and refresh what is shown."""
     while not stop_requested.is_set():
         try:
             refresh_devices(app)
@@ -736,7 +740,7 @@ def _single_instance_windows():
         kernel.CloseHandle(handle)
 
 def main() -> None:
-    """Start individual device icons in the Windows notification area."""
+    """Start the taskbar strip and the tray icon."""
     if sys.platform != "win32":
         raise RuntimeError("GearPulse supports Windows only.")
 
