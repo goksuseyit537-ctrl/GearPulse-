@@ -44,20 +44,27 @@ def device_kind(device_name: str, metadata: str = "") -> str:
     )
     headset_terms = (
         "headset", "headphone", "earbud", "earphone", "airpods", "buds",
-        "hands-free", "quietcomfort", "arctis", "hyperx", "jabra", "beats",
-        "soundcore", "wh-", "wf-", "bose", "sennheiser", "steelseries",
+        "hands-free", "quietcomfort", "arctis", "hyperx cloud", "jabra", "beats",
+        "soundcore", "wh-", "wf-", "bose", "sennheiser",
         "jbl", "galaxy buds", "turtle beach", "audio headset",
     )
     phone_terms = (
-        "phone", "mobile", "smartphone", "iphone", "android", "pixel",
+        "mobile", "smartphone", "iphone", "android", "pixel",
         "galaxy", "oneplus", "xiaomi", "huawei", "motorola",
     )
 
     if any(term in name for term in controller_terms):
         return "controller"
+    # Explicit input-device terms take precedence over broad audio brands.
+    # A brand alone is not enough to infer a mouse, keyboard or headset.
+    if re.search(r"\b(mouse|maus)\b", name):
+        return "mouse"
+    if re.search(r"\b(keyboard|tastatur)\b", name):
+        return "keyboard"
     if any(term in name for term in headset_terms):
         return "headset"
-    if any(term in name for term in phone_terms):
+    # The standalone word "phone" must not match "microphone".
+    if re.search(r"\bphone\b", name) or any(term in name for term in phone_terms):
         return "phone"
     return "other"
 
@@ -474,6 +481,17 @@ def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
         draw.rounded_rectangle((p(7), p(5), p(27), p(36)), radius=p(3), fill=(51, 65, 85, 255), outline=white, width=p(2))
         draw.rounded_rectangle((p(10), p(9), p(24), p(30)), radius=p(2), fill=color)
         draw.ellipse((p(15), p(32), p(19), p(35)), fill=white)
+    elif kind == "mouse":
+        draw.rounded_rectangle((p(7), p(5), p(27), p(36)), radius=p(9), fill=dark, outline=white, width=p(2))
+        draw.line((p(17), p(6), p(17), p(19)), fill=white, width=p(1))
+        draw.line((p(8), p(20), p(26), p(20)), fill=white, width=p(1))
+        draw.rounded_rectangle((p(15), p(10), p(19), p(17)), radius=p(2), fill=color)
+    elif kind == "keyboard":
+        draw.rounded_rectangle((p(2), p(10), p(31), p(32)), radius=p(3), fill=dark, outline=white, width=p(2))
+        for row in (15, 21):
+            for column in (7, 13, 19, 25):
+                draw.rectangle((p(column), p(row), p(column + 2), p(row + 2)), fill=white)
+        draw.rounded_rectangle((p(9), p(27), p(24), p(29)), radius=p(1), fill=color)
     else:
         draw.line(
             ((p(14), p(4)), (p(14), p(36)), (p(29), p(26)), (p(14), p(20)), (p(29), p(12)), (p(14), p(4))),
@@ -519,7 +537,10 @@ def device_icon_key(name: str, kind: str) -> str:
 
 def format_device_tooltip(name: str, level: Optional[int], kind: str, status: Optional[str] = None) -> str:
     """Build the hover text for one device's tray icon."""
-    labels = {"controller": "Controller", "headset": "Headset", "phone": "Phone", "other": "Bluetooth device"}
+    labels = {
+        "controller": "Controller", "headset": "Headset", "phone": "Phone",
+        "mouse": "Mouse", "keyboard": "Keyboard", "other": "Bluetooth device",
+    }
     if status:
         return f"{APP_NAME} - {status}"[:127]
     if level is None:
