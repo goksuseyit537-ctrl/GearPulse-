@@ -4,28 +4,27 @@
 
 **Your gaming gear. Always charged.**
 
-A lightweight desktop companion that shows Bluetooth controller and headset battery levels.
+A lightweight Windows tray companion that combines nearby Bluetooth Low Energy (BLE) discovery with Windows' connected Bluetooth device information. It shows battery levels when a device exposes them.
 
 </div>
 
 ## Features
 
-- No dashboard or regular app window; GearPulse runs in the Windows system tray or macOS menu bar.
-- Windows shows a separate colored icon for every connected device: a gamepad for controllers and headphones for headsets, each with its own battery level.
-- Hover over a Windows device icon to see its device name and exact battery percentage. On macOS, the menu-bar icon shows the lowest battery and lists detected devices in its tooltip.
-- Tray/menu-bar actions to refresh device information or quit GearPulse.
+- No dashboard or regular app window; GearPulse runs in the Windows system tray.
+- Nearby BLE advertisers and connected Bluetooth devices reported by Windows are shown as separate device entries, including devices without a readable battery value.
+- The Windows icon shows the device's battery percentage when available; hover to see its name and device counts.
+- Tray menu actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
-- Background checks every two minutes to keep resource usage low.
+- Refreshes Bluetooth discovery and battery information automatically; BLE scanning runs in the background so the tray interface stays responsive.
 - No analytics or account required. GearPulse does not send device data over the internet.
 
 ## Download
 
 **[Download the latest version of GearPulse](https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest)**
 
-On the Releases page, download the file for your system:
+On the Releases page, download:
 
 - **Windows:** `GearPulse.exe`
-- **macOS:** `GearPulse-macOS.zip`
 
 If the files are not visible yet, wait a few minutes while GitHub builds them. You can also download the source code using **Code → Download ZIP** on this page; running from source requires Python 3.10 or newer.
 
@@ -36,19 +35,10 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 1. Download `GearPulse.exe` from Releases.
 2. Open the file. Windows may show a SmartScreen warning because the app is not code-signed.
 3. GearPulse starts in the notification area next to the clock; it does not open a dashboard.
-4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse controller or headset icons.
-5. Hover over an icon to see that device's name and level. Right-click any GearPulse icon to refresh all devices or quit.
+4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse device icons.
+5. Hover over an icon to see that device's name, battery level (when available), and device counts. Right-click any GearPulse icon to refresh all devices or quit.
 
-### macOS
-
-1. Download and unzip `GearPulse-macOS.zip`.
-2. Move `GearPulse.app` to Applications and open it.
-3. GearPulse runs in the menu bar without opening a dashboard.
-4. Hover over the icon for battery information; use its menu to refresh or quit.
-
-The macOS battery reader depends on the information reported by `system_profiler`. Not every device exposes its battery level.
-
-On Windows, GearPulse displays one icon per detected controller or headset, with an independent colored charge bar. Devices that cannot be classified use a generic battery icon. On macOS, the menu bar shows the device with the lowest reported battery level, and the tooltip lists all detected devices.
+GearPulse displays one icon per detected device, with its device symbol on the left and battery percentage on the right, plus a colored charge bar. Nearby BLE devices are detected while they advertise; Windows' connected-device list also contributes Bluetooth devices that are not found in the BLE scan. Devices without a readable percentage remain visible and are marked as having no battery value in the tooltip.
 
 ## Battery colors
 
@@ -60,10 +50,12 @@ On Windows, GearPulse displays one icon per detected controller or headset, with
 
 ## Compatibility notes
 
-- GearPulse reads battery levels reported by the operating system. It cannot retrieve a percentage that the device or operating system does not provide.
-- Bluetooth devices are the main target. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
+- GearPulse reads Windows battery properties and the standard BLE Battery Level characteristic. It cannot retrieve a percentage that the device does not expose or allow the app to read.
+- On Windows, GearPulse checks both the connected Bluetooth node and its parent device nodes for a battery percentage. If none exposes one, the device still appears with `no battery value`.
+- GearPulse actively scans for nearby BLE advertisers. A BLE device may be missed when it is not advertising, is out of range, or is not exposed by the Bluetooth adapter. Windows' connected-device reader is retained as a second source for connected devices.
+- BLE Battery Level reads require the standard Battery Service to be exposed and accessible. Some devices require pairing, do not implement that service, or intentionally do not disclose battery percentage. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
 - Device names are used only to label devices in the app. The app does not upload them.
-- The macOS version needs testing on real Macs and may show fewer devices than Windows.
+- GearPulse currently supports Windows only.
 
 ## Run from source
 
@@ -74,12 +66,16 @@ python -m pip install -r requirements.txt
 python gearpulse.py
 ```
 
-On Windows, use PowerShell or Command Prompt in the project folder. On macOS, run the command in Terminal.
+On Windows, use PowerShell or Command Prompt in the project folder.
 
 ## Build downloads
 
-The GitHub Actions workflow in `.github/workflows/build.yml` builds Windows and macOS downloads when a GitHub Release is published and attaches them to that release.
+The GitHub Actions workflow in `.github/workflows/build.yml` builds the Windows download when a GitHub Release is published and attaches it to that release.
 
 ## Credits
 
-Made by **Turbo** with help from **[Claude Code](https://claude.ai/code)** (Anthropic) and **ChatGPT** (OpenAI), AI assistants.
+Made by **Turbo**.
+
+**AI assistance:** Code review, implementation suggestions, and repository changes in this development branch were assisted by **ChatGPT** (OpenAI). **[Claude Code](https://claude.ai/code)** (Anthropic) is also credited for AI assistance.
+
+*AI assistants are credited here for transparency; they are not GitHub user accounts and do not appear as human contributors in GitHub's Contributors graph.*
