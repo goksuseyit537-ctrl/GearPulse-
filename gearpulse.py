@@ -11,6 +11,7 @@ import struct
 import sys
 import threading
 import uuid
+from contextlib import contextmanager
 from typing import Dict, Optional, Tuple
 
 import pystray
@@ -20,6 +21,7 @@ from PIL import Image, ImageDraw, ImageFont
 APP_NAME = "GearPulse"
 REFRESH_SECONDS = 30
 LOW_BATTERY = 20
+_INSTANCE_MUTEX_NAME = r"Local\GearPulse.SingleInstance"
 
 # Normalized Bluetooth identifier -> (display name, battery percentage, device type)
 DeviceMap = Dict[str, Tuple[str, Optional[int], str]]
@@ -658,27 +660,60 @@ def quit_app(_icon, _item) -> None:
     stop_requested.set()
     refresh_requested.set()
 
+@contextmanager
+def _single_instance_windows():
+    """Keep one app per Windows session; Windows closes the handle on a crash."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+
+    ctypes.set_last_error(0)
+    handle = kernel.CreateMutexW(None, False, _INSTANCE_MUTEX_NAME)
+    error = ctypes.get_last_error()
+    if not handle:
+        raise ctypes.WinError(error)
+
+    if error == 183:  # ERROR_ALREADY_EXISTS; never wait for the running app.
+        kernel.CloseHandle(handle)
+        yield False
+        return
+
+    try:
+        # Object existence is the guard; no mutex ownership or lock file needed.
+        yield True
+    finally:
+        kernel.CloseHandle(handle)
+
 def main() -> None:
     """Start individual device icons in the Windows notification area."""
     if sys.platform != "win32":
         raise RuntimeError("GearPulse supports Windows only.")
 
-    app = TrayApp()
+    with _single_instance_windows() as first_instance:
+        if not first_instance:
+            return
 
-    worker = threading.Thread(
-        target=background_worker,
-        args=(app,),
-        name="GearPulseBatteryPoller",
-        daemon=True,
-    )
-    worker.start()
+        app = TrayApp()
 
-    try:
-        while not stop_requested.wait(0.5):
-            pass
-    finally:
-        app.stop()
-        worker.join(timeout=2)
+        worker = threading.Thread(
+            target=background_worker,
+            args=(app,),
+            name="GearPulseBatteryPoller",
+            daemon=True,
+        )
+        worker.start()
+
+        try:
+            while not stop_requested.wait(0.5):
+                pass
+        finally:
+            app.stop()
+            worker.join(timeout=2)
 
 
 if __name__ == "__main__":
