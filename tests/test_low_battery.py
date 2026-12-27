@@ -7,6 +7,7 @@ import gearpulse
 class LowBatteryWarningTests(unittest.TestCase):
     def setUp(self):
         self.app = Mock(spec=gearpulse.TrayApp)
+        self.app.include_nearby = False
         self.warning_state = patch.object(gearpulse, "warned_devices", set())
         self.warning_state.start()
         self.addCleanup(self.warning_state.stop)

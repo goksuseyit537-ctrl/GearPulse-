@@ -96,7 +96,7 @@ class ErrorReportingTests(unittest.TestCase):
         ), patch.object(ble_scanner, "scan_ble_devices_sync", return_value=[
             ("AA:BB", "Headphones", 50),
         ]), patch.object(gearpulse, "log_failure", create=True) as log:
-            result = gearpulse.read_batteries()
+            result = gearpulse.read_batteries(include_nearby=True)
         self.assertEqual(result["AABB"], ("Headphones", 50, "headset"))
         self.assertEqual(log.call_args.args[0], "Windows battery reader")
         self.assertIsInstance(log.call_args.args[1], OSError)

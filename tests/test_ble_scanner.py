@@ -75,6 +75,7 @@ class BleDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 scan_seconds=1,
                 connection_timeout=1,
                 max_connections=2,
+                connected_addresses=frozenset({first.address, second.address}),
             )
 
         self.assertEqual(

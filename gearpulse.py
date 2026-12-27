@@ -391,24 +391,28 @@ def _parse_battery_level(raw: Optional[bytes], property_type: Optional[int]) -> 
     return candidate if 0 <= candidate <= 100 else None
 
 
-def read_batteries() -> DeviceMap:
-    """Merge Windows connected-device data with nearby BLE advertisements."""
+def read_batteries(include_nearby: bool = False) -> DeviceMap:
+    """Read connected devices; nearby advertisements require explicit opt-in."""
     if sys.platform != "win32":
         raise RuntimeError("GearPulse supports Windows only.")
 
-    # Keep Windows' connected-device reader as a source in its own right.
-    # BLE scanning is additive, so a BLE scan failure does not hide devices
-    # already reported by Windows.
+    # Windows is the authority for connection state. Never fall back to
+    # treating all advertisers as connected when this reader fails.
     try:
         devices = _read_batteries_windows()
     except Exception as error:
         log_failure("Windows battery reader", error)
+        if not include_nearby:
+            raise
         devices = {}
 
     try:
         from ble_scanner import normalize_device_identifier, scan_ble_devices_sync
 
-        ble_devices = scan_ble_devices_sync()
+        ble_devices = scan_ble_devices_sync(
+            connected_addresses=frozenset(devices),
+            include_nearby=include_nearby,
+        )
     except Exception as error:
         log_failure("BLE scan", error)
         if devices:
@@ -419,6 +423,8 @@ def read_batteries() -> DeviceMap:
         identifier = normalize_device_identifier(address)
         previous = devices.get(identifier)
         if previous is None:
+            if not include_nearby:
+                continue
             devices[identifier] = (name, level, device_kind(name))
             continue
 
@@ -558,13 +564,26 @@ class TrayApp:
     def __init__(self) -> None:
         self.icons: Dict[str, pystray.Icon] = {}
         self.lock = threading.RLock()
+        self.include_nearby = False
 
     def _menu(self) -> pystray.Menu:
         return pystray.Menu(
             pystray.MenuItem("Refresh all devices", lambda _icon, _item: refresh_requested.set()),
+            pystray.MenuItem(
+                "Show nearby BLE devices (discovery only)",
+                self._toggle_nearby,
+                checked=lambda _item: self.include_nearby,
+            ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit GearPulse", lambda _icon, _item: self.stop()),
         )
+
+    def _toggle_nearby(self, _icon, _item) -> None:
+        with self.lock:
+            self.include_nearby = not self.include_nearby
+            for icon in self.icons.values():
+                icon.update_menu()
+        refresh_requested.set()
 
     def update(self, devices: DeviceMap, status: Optional[str] = None) -> None:
         """Create/update the correct tray representation for the detected devices."""
@@ -646,7 +665,11 @@ class TrayApp:
 def refresh_devices(app: TrayApp) -> None:
     """Read devices, keep one tray icon per device, and warn on low batteries."""
     global warned_devices
-    devices = read_batteries()
+    include_nearby = app.include_nearby
+    devices = read_batteries(include_nearby=include_nearby)
+    # A menu change during discovery must not publish the old mode's result.
+    if include_nearby != app.include_nearby:
+        return
     # Missing devices or battery readings do not mean the battery was charged.
     # Keep warnings until a measured level above LOW_BATTERY resets them below.
 

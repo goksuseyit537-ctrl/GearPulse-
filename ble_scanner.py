@@ -69,12 +69,15 @@ async def scan_ble_devices(
     scan_seconds: float = SCAN_SECONDS,
     connection_timeout: float = CONNECTION_TIMEOUT,
     max_connections: int = MAX_CONCURRENT_CONNECTIONS,
+    *,
+    connected_addresses: frozenset[str] = frozenset(),
+    include_nearby: bool = False,
 ) -> list[tuple[str, str, Optional[int]]]:
-    """Discover nearby BLE advertisers and return (identifier, name, battery).
+    """Return connected BLE devices, optionally including nearby advertisers.
 
-    Devices stay in the result when they do not expose a readable Battery Level
-    characteristic. GATT reads are bounded by a semaphore to avoid opening too
-    many simultaneous connections.
+    Only addresses reported as connected by Windows may receive GATT reads.
+    Nearby entries are discovery-only, even when explicitly included. The
+    default empty allowlist never opens a connection.
     """
     if scan_seconds <= 0:
         raise ValueError("scan_seconds must be greater than zero")
@@ -82,6 +85,12 @@ async def scan_ble_devices(
         raise ValueError("connection_timeout must be greater than zero")
     if max_connections < 1:
         raise ValueError("max_connections must be at least one")
+
+    allowed = {
+        normalize_device_identifier(address) for address in connected_addresses
+    }
+    if not allowed and not include_nearby:
+        return []
 
     advertisements = await BleakScanner.discover(
         timeout=scan_seconds,
@@ -99,6 +108,8 @@ async def scan_ble_devices(
             or "Unknown BLE device"
         )
         identifier = normalize_device_identifier(address)
+        if identifier not in allowed and not include_nearby:
+            continue
         discovered[identifier] = (address, str(name), device)
 
     if not discovered:
@@ -110,6 +121,8 @@ async def scan_ble_devices(
         item: tuple[str, str, object],
     ) -> tuple[str, str, Optional[int]]:
         address, name, device = item
+        if normalize_device_identifier(address) not in allowed:
+            return address, name, None
         level = await read_battery_level(
             device,
             semaphore,
@@ -123,6 +136,15 @@ async def scan_ble_devices(
     return sorted(results, key=lambda item: (item[1].casefold(), item[0]))
 
 
-def scan_ble_devices_sync() -> list[tuple[str, str, Optional[int]]]:
+def scan_ble_devices_sync(
+    *,
+    connected_addresses: frozenset[str] = frozenset(),
+    include_nearby: bool = False,
+) -> list[tuple[str, str, Optional[int]]]:
     """Synchronous adapter for GearPulse's background worker thread."""
-    return asyncio.run(scan_ble_devices())
+    return asyncio.run(
+        scan_ble_devices(
+            connected_addresses=connected_addresses,
+            include_nearby=include_nearby,
+        )
+    )
