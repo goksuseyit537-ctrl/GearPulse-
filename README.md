@@ -8,6 +8,17 @@ A lightweight Windows taskbar companion for Bluetooth devices that Windows repor
 
 </div>
 
+## Contributors
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/goksuseyit537-ctrl"><img src="https://github.com/goksuseyit537-ctrl.png?size=128" width="64" height="64" alt=""><br><b>Turbo</b></a></td>
+    <td align="center"><a href="https://claude.ai/code"><img src="https://github.com/claude.png?size=128" width="64" height="64" alt=""><br><b>Claude Code</b></a></td>
+  </tr>
+</table>
+
+Who did what: see [Credits](#credits).
+
 ## Features
 
 - No dashboard or regular app window. Each device appears on the Windows taskbar, left of the tray area, as a line symbol with its percentage beside it, for example a headphone symbol and `46%`.
