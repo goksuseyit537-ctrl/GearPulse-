@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import gearpulse
 import taskbar_strip
 from taskbar_strip import (
-    Rect, TaskbarStrip, right_edge_of_buttons, strip_position, taskbar_is_on_screen,
+    Rect, TaskbarStrip, strip_position, taskbar_is_on_screen,
 )
 
 BAR = Rect(0, 1032, 1920, 1080)
@@ -16,20 +16,30 @@ MONITOR = Rect(0, 0, 1920, 1080)
 
 
 class PlacementTests(unittest.TestCase):
+    @staticmethod
+    def button(left, right):
+        return Rect(left, 1032, right, 1080)
+
     def test_strip_sits_directly_left_of_the_tray(self):
-        self.assertEqual(strip_position(BAR, TRAY, 1200, 80), (1620, 1032))
+        buttons = [self.button(700, 744), self.button(900, 944), self.button(1710, 1740),
+                   Rect(1690, 0, 1690, 0)]
+        self.assertEqual(strip_position(BAR, TRAY, buttons, 80), (1620, 1032))
+        self.assertEqual(strip_position(BAR, TRAY, [], 80), (1620, 1032))
 
     def test_no_place_when_taskbar_buttons_need_the_room(self):
-        self.assertIsNone(strip_position(BAR, TRAY, 1621, 80))
+        crowded = [self.button(left, left + 44) for left in range(0, 1650, 44)]
+        self.assertIsNone(strip_position(BAR, TRAY, crowded, 80))
+
+    def test_weather_button_beside_the_tray_is_not_covered(self):
+        buttons = [self.button(0, 44), self.button(400, 444), self.button(1550, 1690)]
+        self.assertEqual(strip_position(BAR, TRAY, buttons, 80), (1470, 1032))
+
+    def test_unknown_space_means_no_place(self):
+        everything = [Rect(-sys.maxsize, 0, sys.maxsize, 1)]
+        self.assertIsNone(strip_position(BAR, TRAY, everything, 80))
 
     def test_no_place_on_a_vertical_taskbar(self):
-        self.assertIsNone(strip_position(Rect(0, 0, 62, 1080), Rect(0, 900, 62, 1080), 0, 50))
-
-    def test_buttons_right_edge_ignores_tray_and_empty_buttons(self):
-        buttons = [Rect(700, 1032, 744, 1080), Rect(900, 1032, 944, 1080),
-                   Rect(1500, 0, 1500, 0), Rect(1710, 1032, 1740, 1080)]
-        self.assertEqual(right_edge_of_buttons(buttons, BAR, TRAY), 944)
-        self.assertEqual(right_edge_of_buttons([], BAR, TRAY), BAR.left)
+        self.assertIsNone(strip_position(Rect(0, 0, 62, 1080), Rect(0, 900, 62, 1080), [], 50))
 
     def test_auto_hidden_taskbar_is_not_on_screen(self):
         self.assertTrue(taskbar_is_on_screen(BAR, MONITOR))

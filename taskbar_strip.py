@@ -36,24 +36,31 @@ class Rect(NamedTuple):
         )
 
 
-def right_edge_of_buttons(buttons: Sequence[Rect], taskbar: Rect, tray: Rect) -> int:
-    """Return where the last taskbar button left of the tray area ends."""
-    edges = [
-        min(button.right, tray.left)
-        for button in buttons
-        if button.width > 0 and button.height > 0 and button.left < tray.left
-    ]
-    return max(edges, default=taskbar.left)
-
-
 def strip_position(
-    taskbar: Rect, tray: Rect, buttons_end: int, width: int
+    taskbar: Rect, tray: Rect, buttons: Sequence[Rect], width: int
 ) -> Optional[Tuple[int, int]]:
-    """Return the strip's top-left corner, or None when there is no room."""
+    """Return the strip's top-left corner, or None when there is no room.
+
+    The strip belongs directly left of the tray area. Windows 11 puts the
+    weather button there when the taskbar is left-aligned, so the space before
+    the last button is tried as well. Buttons are never covered.
+    """
     if taskbar.width <= taskbar.height:  # vertical taskbar (Windows 10)
         return None
-    left = tray.left - width
-    return (left, taskbar.top) if left >= buttons_end else None
+    left_of_tray = sorted(
+        (button for button in buttons
+         if button.width > 0 and button.height > 0 and button.left < tray.left),
+        key=lambda button: button.right,
+    )
+    right = tray.left
+    for _attempt in range(2):
+        end = left_of_tray[-1].right if left_of_tray else taskbar.left
+        if right - width >= end:
+            return right - width, taskbar.top
+        if not left_of_tray:
+            return None
+        right = left_of_tray.pop().left
+    return None
 
 
 def taskbar_is_on_screen(taskbar: Rect, monitor: Rect) -> bool:
@@ -123,7 +130,7 @@ class _StripWindow:
         self._content, self._menu = content, menu
         self._on_available, self._stopping = on_available, stopping
         self._available: Optional[bool] = None
-        self._buttons_end: Optional[int] = None
+        self._buttons: Optional[List[Rect]] = None
         self._scan_wanted = threading.Event()
         self._drawn = None
         self._placed = None
@@ -357,9 +364,9 @@ class _StripWindow:
             self._drawn = (look, make_strip_image(*look))
             self._placed = None
         image = self._drawn[1]
-        if self._buttons_end is None:  # first look at the taskbar is still running
+        if self._buttons is None:  # first look at the taskbar is still running
             return
-        position = strip_position(bar, tray, self._buttons_end, image.width)
+        position = strip_position(bar, tray, self._buttons, image.width)
         if position is None:
             self._hide()
             self._report(False)
@@ -515,13 +522,12 @@ class _StripWindow:
                     self._scan_wanted.clear()
                     found = self._taskbar()
                     if found is not None:
-                        taskbar, bar, tray = found
-                        self._buttons_end = right_edge_of_buttons(buttons.read(taskbar), bar, tray)
+                        self._buttons = buttons.read(found[0])
                     self._stopping.wait(self.SCAN_SECONDS)
         except Exception as error:
             log_failure("Taskbar button scan", error)
             # Unknown space: never risk covering the user's taskbar buttons.
-            self._buttons_end = sys.maxsize
+            self._buttons = [Rect(-sys.maxsize, 0, sys.maxsize, 1)]
 
 
 _SHELL_WINDOWS = {
