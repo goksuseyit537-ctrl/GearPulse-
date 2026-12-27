@@ -13,11 +13,6 @@ class DeviceDisplayTests(unittest.TestCase):
         self.assertEqual(gearpulse.device_kind("Sony WH-1000XM5"), "headset")
         self.assertEqual(gearpulse.device_kind("Xbox Wireless Controller"), "controller")
 
-    def test_battery_color_thresholds(self):
-        self.assertEqual(gearpulse.battery_color(80), (34, 197, 94, 255))
-        self.assertEqual(gearpulse.battery_color(50), (245, 158, 11, 255))
-        self.assertEqual(gearpulse.battery_color(20), (239, 68, 68, 255))
-
     def test_windows_battery_properties_support_byte_and_uint32(self):
         self.assertEqual(gearpulse._parse_battery_level(b"\x4b", 0x03), 75)
         self.assertEqual(
@@ -26,19 +21,6 @@ class DeviceDisplayTests(unittest.TestCase):
         )
         self.assertIsNone(gearpulse._parse_battery_level(b"\xff", 0x03))
         self.assertIsNone(gearpulse._parse_battery_level(b"\x4b", 0x07))
-
-    def test_battery_percentage_is_legible_at_tray_size(self):
-        for level in (9, 10, 75, 100):
-            with self.subTest(level=level):
-                icon = gearpulse.make_device_icon(level, "phone").resize((16, 16))
-                pixels = icon.load()
-                visible_number_pixels = sum(
-                    1
-                    for x in range(7, icon.width)
-                    for y in range(14)
-                    if pixels[x, y][3] > 200 and min(pixels[x, y][:3]) > 170
-                )
-                self.assertGreater(visible_number_pixels, 8)
 
     def test_only_device_ids_matching_connected_addresses_are_included(self):
         connected = {"001122AABBCC"}

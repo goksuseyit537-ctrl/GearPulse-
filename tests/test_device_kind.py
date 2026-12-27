@@ -42,7 +42,7 @@ class DeviceKindTests(unittest.TestCase):
     def test_microphone_is_not_a_phone(self):
         for name in ("Microphone", "HyperX QuadCast Microphone", "SteelSeries Microphone"):
             with self.subTest(name=name):
-                self.assertEqual(gearpulse.device_kind(name), "other")
+                self.assertEqual(gearpulse.device_kind(name), "microphone")
 
     def test_metadata_can_identify_input_devices(self):
         for name, metadata, expected in (
@@ -53,27 +53,6 @@ class DeviceKindTests(unittest.TestCase):
         ):
             with self.subTest(name=name, metadata=metadata):
                 self.assertEqual(gearpulse.device_kind(name, metadata), expected)
-
-    def test_input_device_icons_are_distinct_and_preserve_battery_area(self):
-        for level in (None, 9, 75, 100):
-            with self.subTest(level=level):
-                mouse = gearpulse.make_device_icon(level, "mouse")
-                keyboard = gearpulse.make_device_icon(level, "keyboard")
-                headset = gearpulse.make_device_icon(level, "headset")
-                other = gearpulse.make_device_icon(level, "other")
-                self.assertEqual(mouse.size, (64, 64))
-                self.assertEqual(keyboard.mode, "RGBA")
-                self.assertNotEqual(mouse.tobytes(), keyboard.tobytes())
-                self.assertNotEqual(mouse.tobytes(), headset.tobytes())
-                self.assertNotEqual(keyboard.tobytes(), other.tobytes())
-                self.assertEqual(
-                    mouse.crop((0, 42, 64, 64)).tobytes(),
-                    other.crop((0, 42, 64, 64)).tobytes(),
-                )
-                self.assertEqual(
-                    keyboard.crop((0, 42, 64, 64)).tobytes(),
-                    other.crop((0, 42, 64, 64)).tobytes(),
-                )
 
     def test_input_device_tooltips_name_the_kind(self):
         for kind, label in (("mouse", "Mouse"), ("keyboard", "Keyboard")):

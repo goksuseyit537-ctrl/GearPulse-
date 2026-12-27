@@ -4,16 +4,19 @@
 
 **Your gaming gear. Always charged.**
 
-A lightweight Windows tray companion for Bluetooth devices that Windows reports as connected. It shows battery levels from Windows and Bluetooth Low Energy (BLE) when a connected device exposes them.
+A lightweight Windows taskbar companion for Bluetooth devices that Windows reports as connected. It shows battery levels from Windows and Bluetooth Low Energy (BLE) when a connected device exposes them.
 
 </div>
 
 ## Features
 
-- No dashboard or regular app window; GearPulse runs in the Windows system tray.
+- No dashboard or regular app window. Each device appears on the Windows taskbar, left of the tray area, as a line symbol with its percentage beside it, for example a headphone symbol and `46%`.
+- Every device type has its own symbol in the same style: headset, mouse, keyboard, controller, phone, speaker and microphone. A Bluetooth sign stands for a device whose type is unknown.
+- GearPulse uses the type the device itself reports to Windows and falls back to its name only when it reports none. A "SteelSeries Aerox 3" is recognised as a mouse if it reports itself as one.
+- Follows the light or dark taskbar and the display scaling. It never takes the focus and hides while a fullscreen game or video covers the taskbar's screen.
 - By default, only Bluetooth devices reported as connected by Windows appear, including devices without a readable battery value.
 - The tray menu's **Show nearby BLE devices (discovery only)** option adds nearby advertisers. It is off at every launch. GearPulse never opens a BLE connection to those unconnected devices.
-- The Windows icon shows the device's battery percentage when available; hover to see its name and device counts.
+- Hover over the display to see the device names.
 - Tray menu actions to refresh device information or quit GearPulse.
 - Low-battery notifications at 20% or less.
 - Refreshes Bluetooth discovery and battery information automatically; BLE scanning runs in the background so the tray interface stays responsive.
@@ -36,18 +39,16 @@ If the files are not visible yet, wait a few minutes while GitHub builds them. Y
 1. Download `GearPulse.exe` from Releases.
 2. Open the file. Windows may show a SmartScreen warning because the app is not code-signed.
 3. GearPulse starts in the notification area next to the clock; it does not open a dashboard.
-4. If you do not see the icons, click the small `^` arrow by the clock and look for the GearPulse device icons.
-5. Hover over an icon to see that device's name, battery level (when available), and device counts. Right-click any GearPulse icon to refresh all devices or quit.
+4. The connected devices appear on the taskbar, directly left of the small `^` arrow.
+5. Hover over them to see the names. Right-click them, or the GearPulse battery icon in the tray (possibly behind the `^` arrow), to refresh all devices or quit.
 
-GearPulse displays one icon per detected device, with its device symbol on the left and battery percentage on the right, plus a colored charge bar. By default, the list contains only devices Windows reports as connected. The optional **Show nearby BLE devices (discovery only)** tray menu item also shows nearby advertisers without connecting to them. Turn it off again to return to connected devices only; the option is not saved between launches. Devices without a readable percentage remain visible and are marked as having no battery value in the tooltip.
+If there is no room left of the tray because many windows are open, or if the taskbar is vertical, GearPulse shows one tray icon per device instead, with the symbol above the number. It switches back by itself when there is room again. The display appears on the main taskbar only and holds up to six devices; `+2` means two more, which are listed when you hover.
+
+By default, the list contains only devices Windows reports as connected. The optional **Show nearby BLE devices (discovery only)** tray menu item also shows nearby advertisers without connecting to them. Turn it off again to return to connected devices only; the option is not saved between launches. Devices without a readable percentage remain visible and show `–` instead of a number.
 
 ## Battery colors
 
-| Color | Battery level |
-| --- | ---: |
-| 🟢 Green | Above 50% |
-| 🟠 Orange | 21–50% |
-| 🔴 Red | 20% or less |
+The percentage looks like normal taskbar text (white on a dark taskbar, dark on a light one). At 20% or less it turns red.
 
 ## Compatibility notes
 
