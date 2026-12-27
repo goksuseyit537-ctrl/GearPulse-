@@ -1,4 +1,3 @@
-import asyncio
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -62,13 +61,10 @@ class BleDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 return False
 
             async def read_gatt_char(self, characteristic):
-                self.assertEqual(characteristic, ble_scanner.BATTERY_LEVEL_UUID)
+                assert characteristic == ble_scanner.BATTERY_LEVEL_UUID
                 if self.device.address.endswith("01"):
                     return b"\x4b"
                 raise RuntimeError("Battery service is not available")
-
-            def assertEqual(self, *args):
-                unittest.TestCase().assertEqual(*args)
 
         with patch.object(
             ble_scanner.BleakScanner,
