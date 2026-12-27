@@ -36,6 +36,14 @@ class Rect(NamedTuple):
         )
 
 
+class TaskbarSpace(NamedTuple):
+    """One look at the taskbar; ``tray`` is None when looking failed for good."""
+
+    number: int
+    tray: Optional[Rect]
+    buttons: List[Rect]
+
+
 def strip_position(
     taskbar: Rect, tray: Rect, buttons: Sequence[Rect], width: int
 ) -> Optional[Tuple[int, int]]:
@@ -130,8 +138,10 @@ class _StripWindow:
         self._content, self._menu = content, menu
         self._on_available, self._stopping = on_available, stopping
         self._available: Optional[bool] = None
-        self._buttons: Optional[List[Rect]] = None
+        self._space: Optional[TaskbarSpace] = None
+        self._looks_without_room: set = set()
         self._scan_wanted = threading.Event()
+        self._scan_now = threading.Event()
         self._drawn = None
         self._placed = None
         self._visible = False
@@ -300,6 +310,7 @@ class _StripWindow:
             u.DispatchMessageW(ct.byref(message))
         u.UnhookWinEvent(hook)
         self._scan_wanted.set()
+        self._scan_now.set()
         if self._failure is not None:
             raise self._failure
 
@@ -370,13 +381,23 @@ class _StripWindow:
             self._drawn = (look, make_strip_image(*look))
             self._placed = None
         image = self._drawn[1]
-        if self._buttons is None:  # first look at the taskbar is still running
+        space = self._space
+        if space is None:  # the first look at the taskbar is still running
             return
-        position = strip_position(bar, tray, self._buttons, image.width)
+        if space.tray not in (tray, None):
+            # Tray icons came or went and the buttons moved along. Judging the
+            # new tray by old buttons would switch the display back and forth.
+            self._scan_now.set()
+            return
+        position = strip_position(bar, tray, space.buttons, image.width)
         if position is None:
             self._hide()
-            self._report(False)
+            # Buttons slide to their new place; only believe a second look.
+            self._looks_without_room.add(space.number)
+            if space.tray is None or len(self._looks_without_room) > 1:
+                self._report(False)
             return
+        self._looks_without_room.clear()
         if self._placed != position:
             self._paint(image, position)
             self._placed = position
@@ -535,6 +556,7 @@ class _StripWindow:
 
     def _scan_loop(self) -> None:
         """Find the taskbar buttons on an own thread: Explorer may answer slowly."""
+        number = 0
         try:
             self.user32.SetThreadDpiAwarenessContext(self.ct.c_void_p(-4))
             with _TaskbarButtons() as buttons:
@@ -543,12 +565,16 @@ class _StripWindow:
                     self._scan_wanted.clear()
                     found = self._taskbar()
                     if found is not None:
-                        self._buttons = buttons.read(found[0])
-                    self._stopping.wait(self.SCAN_SECONDS)
+                        rects = buttons.read(found[0])
+                        if self._taskbar() == found:  # nothing moved meanwhile
+                            number += 1
+                            self._space = TaskbarSpace(number, found[2], rects)
+                    self._scan_now.wait(self.SCAN_SECONDS)
+                    self._scan_now.clear()
         except Exception as error:
             log_failure("Taskbar button scan", error)
             # Unknown space: never risk covering the user's taskbar buttons.
-            self._buttons = [Rect(-sys.maxsize, 0, sys.maxsize, 1)]
+            self._space = TaskbarSpace(0, None, [Rect(-sys.maxsize, 0, sys.maxsize, 1)])
 
 
 _SHELL_WINDOWS = {

@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import gearpulse
 import taskbar_strip
 from taskbar_strip import (
-    Rect, TaskbarStrip, strip_position, taskbar_is_on_screen,
+    Rect, TaskbarSpace, TaskbarStrip, strip_position, taskbar_is_on_screen,
 )
 
 BAR = Rect(0, 1032, 1920, 1080)
@@ -48,6 +48,57 @@ class PlacementTests(unittest.TestCase):
     def test_only_a_window_over_the_whole_screen_is_fullscreen(self):
         self.assertTrue(MONITOR.covers(MONITOR))
         self.assertFalse(Rect(-8, -8, 1928, 1040).covers(MONITOR))
+
+
+class SwitchingTests(unittest.TestCase):
+    """The strip and the tray icons must not take turns (seen on Windows 11)."""
+
+    CROWDED = [Rect(left, 1032, left + 44, 1080) for left in range(0, 1650, 44)]
+
+    def setUp(self):
+        self.answers = []
+        window = taskbar_strip._StripWindow.__new__(taskbar_strip._StripWindow)
+        window.user32 = Mock()
+        window.user32.GetDpiForWindow.return_value = 96
+        window._content = lambda: ([("Headphones", 46, "headset")], "Headphones: 46%")
+        window._on_available = self.answers.append
+        window._available = window._drawn = window._placed = None
+        window._visible = False
+        window._scan_wanted, window._scan_now = threading.Event(), threading.Event()
+        window._looks_without_room = set()
+        window._monitor = lambda _taskbar: MONITOR
+        window._fullscreen_window = lambda *_args: False
+        window._paint = window._stay_above = window._set_tooltip = Mock()
+        window._taskbar = lambda: (1, BAR, TRAY)
+        self.window = window
+
+    def look(self, number, buttons, tray=TRAY):
+        self.window._space = TaskbarSpace(number, tray, buttons)
+        self.window._refresh()
+
+    def test_an_older_look_at_a_moved_tray_changes_nothing(self):
+        self.look(1, [])
+        moved = Rect(1600, 1032, 1920, 1080)
+        self.look(2, self.CROWDED, moved)
+        self.look(3, self.CROWDED, moved)
+        self.assertEqual(self.answers, [True])
+        self.assertTrue(self.window._visible)
+        self.assertTrue(self.window._scan_now.is_set())
+
+    def test_tray_icons_come_back_only_after_a_second_look_without_room(self):
+        self.look(1, [])
+        self.look(2, self.CROWDED)
+        self.look(2, self.CROWDED)
+        self.assertFalse(self.window._visible)  # never cover the buttons
+        self.assertEqual(self.answers, [True])
+        self.look(3, self.CROWDED)
+        self.assertEqual(self.answers, [True, False])
+        self.look(4, [])
+        self.assertEqual(self.answers, [True, False, True])
+
+    def test_a_failed_look_uses_tray_icons_at_once(self):
+        self.look(0, [Rect(-sys.maxsize, 0, sys.maxsize, 1)], None)
+        self.assertEqual(self.answers, [False])
 
 
 class FallbackTests(unittest.TestCase):
