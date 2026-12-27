@@ -18,6 +18,15 @@ class DeviceDisplayTests(unittest.TestCase):
         self.assertEqual(gearpulse.battery_color(50), (245, 158, 11, 255))
         self.assertEqual(gearpulse.battery_color(20), (239, 68, 68, 255))
 
+    def test_windows_battery_properties_support_byte_and_uint32(self):
+        self.assertEqual(gearpulse._parse_battery_level(b"\x4b", 0x03), 75)
+        self.assertEqual(
+            gearpulse._parse_battery_level((75).to_bytes(4, "little"), 0x07),
+            75,
+        )
+        self.assertIsNone(gearpulse._parse_battery_level(b"\xff", 0x03))
+        self.assertIsNone(gearpulse._parse_battery_level(b"\x4b", 0x07))
+
     def test_battery_percentage_is_legible_at_tray_size(self):
         for level in (9, 10, 75, 100):
             with self.subTest(level=level):

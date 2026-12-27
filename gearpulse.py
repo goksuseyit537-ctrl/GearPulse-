@@ -273,25 +273,22 @@ def _read_batteries_windows() -> DeviceMap:
             return None, None
         return buffer.raw[:buffer_size.value], property_type.value
 
-    devices: DeviceMap = {}
-    connected_addresses = _connected_bluetooth_addresses_windows()
-
-    def node_is_connected(node: int, device_id: str) -> bool:
-        # Bluetooth service nodes may be children of the address-bearing node.
+    def get_device_chain(node: int, device_id: str) -> list[tuple[int, str]]:
+        chain = []
         for _ in range(8):
-            if _is_connected_bluetooth_device(device_id, connected_addresses):
-                return True
+            chain.append((node, device_id))
             parent = wintypes.DWORD(0)
             if cfg.CM_Get_Parent(ctypes.byref(parent), node, 0) != 0:
-                return False
+                break
             node = parent.value
             parent_id = ctypes.create_unicode_buffer(512)
-            if cfg.CM_Get_Device_IDW(
-                node, parent_id, len(parent_id), 0,
-            ) != 0:
-                return False
+            if cfg.CM_Get_Device_IDW(node, parent_id, len(parent_id), 0) != 0:
+                break
             device_id = parent_id.value
-        return False
+        return chain
+
+    devices: DeviceMap = {}
+    connected_addresses = _connected_bluetooth_addresses_windows()
 
     for device_id in device_ids[:required_chars.value].split("\0"):
         # Configuration Manager includes present but disconnected paired devices.
@@ -303,34 +300,41 @@ def _read_batteries_windows() -> DeviceMap:
         result = cfg.CM_Locate_DevNodeW(ctypes.byref(node), device_id, 0)
         if result != 0:
             continue
-        if not node_is_connected(node.value, device_id):
+        chain = get_device_chain(node.value, device_id)
+        if not any(
+            _is_connected_bluetooth_device(parent_id, connected_addresses)
+            for _parent_node, parent_id in chain
+        ):
             continue
 
-        # Keep every present device, even when Windows does not publish a
-        # battery property for it. The battery level is optional metadata.
-        name_raw, _ = get_property(node.value, friendly_name_key)
-        if name_raw:
-            name = name_raw.decode("utf-16-le", errors="replace").rstrip("\0").strip()
-        else:
-            name = "Bluetooth device"
-        name = name.replace("Hands-Free HF", "").replace("Hands-Free AG", "").strip()
-        if not name:
-            name = "Bluetooth device"
+        # Bluetooth service nodes may not carry the friendly name or battery
+        # property; Windows often exposes those on an ancestor device node.
+        name = "Bluetooth device"
+        level: Optional[int] = None
+        for parent_node, _parent_id in chain:
+            name_raw, _ = get_property(parent_node, friendly_name_key)
+            if name_raw:
+                candidate_name = name_raw.decode(
+                    "utf-16-le", errors="replace"
+                ).rstrip("\0").strip()
+                candidate_name = (
+                    candidate_name.replace("Hands-Free HF", "")
+                    .replace("Hands-Free AG", "")
+                    .strip()
+                )
+                if (
+                    name == "Bluetooth device"
+                    and candidate_name
+                    and candidate_name != "Bluetooth device"
+                ):
+                    name = candidate_name
+
+            battery_raw, battery_type = get_property(parent_node, battery_key)
+            level = _parse_battery_level(battery_raw, battery_type)
+            if level is not None:
+                break
 
         kind = device_kind(name)
-        battery_raw, battery_type = get_property(node.value, battery_key)
-        level: Optional[int] = None
-        if battery_raw:
-            # DEVPKEY_Device_BatteryLevel is normally DEVPROP_TYPE_BYTE (0x03).
-            # Accept UINT32 (0x07) too for drivers that expose the same value that way.
-            if battery_type == 0x03 and len(battery_raw) >= 1:
-                candidate = battery_raw[0]
-            elif battery_type == 0x07 and len(battery_raw) >= 4:
-                candidate = struct.unpack_from("<I", battery_raw)[0]
-            else:
-                candidate = -1
-            if 0 <= candidate <= 100:
-                level = int(candidate)
 
         if name in devices:
             previous = devices[name][0]
@@ -341,6 +345,19 @@ def _read_batteries_windows() -> DeviceMap:
         devices[name] = (level, kind)
 
     return devices
+
+
+def _parse_battery_level(raw: Optional[bytes], property_type: Optional[int]) -> Optional[int]:
+    """Parse the supported Windows representations of a battery percentage."""
+    if not raw:
+        return None
+    if property_type == 0x03 and len(raw) >= 1:
+        candidate = raw[0]
+    elif property_type == 0x07 and len(raw) >= 4:
+        candidate = struct.unpack_from("<I", raw)[0]
+    else:
+        return None
+    return candidate if 0 <= candidate <= 100 else None
 
 
 def read_batteries() -> DeviceMap:

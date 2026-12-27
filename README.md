@@ -51,6 +51,7 @@ GearPulse displays one icon per currently connected Bluetooth device, with its d
 ## Compatibility notes
 
 - GearPulse reads battery levels reported by the operating system. It cannot retrieve a percentage that the device or operating system does not provide.
+- On Windows, GearPulse checks both the connected Bluetooth node and its parent device nodes for a battery percentage. If none exposes one, the device still appears with `no battery value`.
 - GearPulse does not actively scan for nearby devices. It lists Bluetooth device nodes Windows reports as connected, matched to the operating system's live Bluetooth connection state. Devices not exposed by Windows will not appear.
 - Bluetooth devices are the main target. Devices connected through proprietary 2.4 GHz USB receivers may not report a battery level through the supported system interfaces.
 - Device names are used only to label devices in the app. The app does not upload them.
