@@ -1,73 +1,25 @@
-<div align="center">
+# GearPulse 6.0.0
 
-# 🎮 GearPulse
+See which Bluetooth device needs charging first, right from the Windows taskbar.
 
-**Your gaming gear. Always charged.**
+[**Download GearPulse for Windows**](https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest/download/GearPulse.exe)  |  [Release notes and checksums](https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest)
 
-<a href="https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest/download/GearPulse.exe"><img src="assets/download-windows.png" width="340" alt="Download GearPulse for Windows"></a>
+<img src="assets/dashboard.png" width="660" alt="Example dashboard cards for a headset at 14%, a mouse at 67% and a keyboard at 100%">
 
-Free. Windows may show a warning on first start because the app is not code-signed.
+## Start here
 
-<img src="assets/demo.gif" width="800" alt="Animation: a headset at 46%, a mouse at 80% and a controller at 38% appear on the Windows taskbar. Later the controller drops to 20% and its number turns red.">
+1. Quit an older version from its tray menu, replace the EXE and run it. This portable app is unsigned, so Windows may show a SmartScreen warning.
+2. Connect a paired device in Windows. The dashboard lists the lowest batteries first. A dash means the device has no readable percentage.
+3. Press **F5** for a fresh reading. Automatic checks run about every 30 seconds. Each chart shows up to one hour of readings for that device during this session.
+4. Choose **Warn at** (10, 15, 20, 25, 30, 40 or 50%, default 20%). **Mute alerts** silences notifications until you resume them or restart.
 
-<sub>Illustration with example values, not a screen recording.</sub>
+Close the window or press **Esc** to keep monitoring in the tray. Click the GearPulse icon to reopen it. Uncheck **Show at launch** for a tray-only start. Right-click for discovery, refresh or **Quit GearPulse**.
 
-A lightweight Windows taskbar companion for Bluetooth devices that Windows reports as connected. It shows battery levels from Windows and Bluetooth Low Energy (BLE) when a connected device exposes them.
+The main taskbar strip fits up to six devices. Hover for details about additional devices. When space is tight or the taskbar is vertical, GearPulse switches to individual tray icons.
 
-</div>
+## Privacy
 
-## Contributors
-
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/goksuseyit537-ctrl"><img src="https://github.com/goksuseyit537-ctrl.png?size=128" width="64" height="64" alt=""><br><b>Turbo</b></a></td>
-    <td align="center"><a href="https://claude.ai/code"><img src="https://github.com/claude.png?size=128" width="64" height="64" alt=""><br><b>Claude Code</b></a></td>
-  </tr>
-</table>
-
-Who did what: see [Credits](#credits).
-
-## Features
-
-- No dashboard or regular app window. Each device appears on the Windows taskbar, left of the tray area, as a line symbol with its percentage beside it, for example a headphone symbol and `46%`.
-- Every device type has its own symbol in the same style: headset, mouse, keyboard, controller, phone, speaker and microphone. A Bluetooth sign stands for a device whose type is unknown.
-- GearPulse uses the type the device itself reports to Windows and falls back to its name only when it reports none. A "SteelSeries Aerox 3" is recognised as a mouse if it reports itself as one.
-- Follows the light or dark taskbar and the display scaling. It never takes the focus and hides while a fullscreen game or video covers the taskbar's screen.
-- By default, only paired Bluetooth devices reported as connected by Windows appear, including devices without a readable battery value.
-- The tray menu's **Show nearby BLE devices (discovery only)** option adds nearby advertisers. It is off at every launch. GearPulse never opens a BLE connection to those unconnected devices.
-- Hover over the display to see the device names.
-- Tray menu actions to refresh device information or quit GearPulse.
-- Low-battery notifications at 20% or less.
-- Refreshes devices and battery information automatically in the background, so the tray interface stays responsive.
-- No analytics or account required. GearPulse does not send device data over the internet.
-
-## Download
-
-**[Download the latest version of GearPulse](https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest)**
-
-On the Releases page, download:
-
-- **Windows:** `GearPulse.exe`
-
-If the files are not visible yet, wait a few minutes while GitHub builds them. You can also download the source code using **Code → Download ZIP** on this page; running from source requires Python 3.10 or newer.
-
-## Quick start
-
-### Windows
-
-1. Download `GearPulse.exe` from Releases.
-2. Open the file. Windows may show a SmartScreen warning because the app is not code-signed.
-3. GearPulse starts in the notification area next to the clock; it does not open a dashboard.
-4. The connected devices appear on the taskbar, directly left of the small `^` arrow.
-5. Hover over them to see the names. Right-click them, or the GearPulse battery icon in the tray (possibly behind the `^` arrow), to refresh all devices or quit.
-
-If there is no room left of the tray because many windows are open, or if the taskbar is vertical, GearPulse shows one tray icon per device instead, with the symbol above the number. It switches back by itself when there is room again. The display appears on the main taskbar only and holds up to six devices; `+2` means two more, which are listed when you hover.
-
-By default, the list contains only devices Windows reports as connected. The optional **Show nearby BLE devices (discovery only)** tray menu item also shows nearby advertisers without connecting to them. Turn it off again to return to connected devices only; the option is not saved between launches. Devices without a readable percentage remain visible and show `–` instead of a number.
-
-## Battery colors
-
-The percentage looks like normal taskbar text (white on a dark taskbar, dark on a light one). At 20% or less it turns red.
+Battery history stays in memory and clears on exit. Only the warning threshold and launch preference go into `%LOCALAPPDATA%\GearPulse\preferences.json`. Nearby BLE discovery starts off and never connects to unpaired advertisers.
 
 ## Compatibility notes
 
@@ -110,12 +62,8 @@ On Windows, use PowerShell or Command Prompt in the project folder.
 
 ## Build downloads
 
-The GitHub Actions workflow in `.github/workflows/build.yml` builds the Windows download when a GitHub Release is published and attaches it to that release.
+GitHub Actions tests the app and builds the Windows executable and SHA-256 checksum for code changes. Download the GearPulse-windows artifact from the successful run for the release commit.
 
-## Credits
+## Authors and contributors
 
-Made by **Turbo**.
-
-**AI assistance:** Code review, implementation suggestions, and repository changes in this development branch were assisted by **ChatGPT** (OpenAI). **[Claude Code](https://claude.ai/code)** (Anthropic) wrote earlier parts of GearPulse.
-
-*AI assistants are credited here for transparency. Whether one also appears on GitHub depends on the author and co-author lines of the commits.*
+Created by [**Turbo**](https://github.com/goksuseyit537-ctrl). **ChatGPT (OpenAI)** assisted with the 6.0.0 dashboard, implementation, review and release. [**Claude Code**](https://claude.ai/code) contributed to earlier versions.

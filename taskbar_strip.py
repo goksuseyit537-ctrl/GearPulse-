@@ -11,6 +11,7 @@ import sys
 import threading
 from typing import Callable, List, NamedTuple, Optional, Sequence, Tuple
 
+import device_icons
 from device_icons import Device, make_strip_image, taskbar_uses_light_theme
 from local_log import log_failure
 
@@ -320,6 +321,9 @@ class _StripWindow:
             return 0
         if message == 0x21:  # WM_MOUSEACTIVATE
             return 3  # MA_NOACTIVATE
+        if message == 0x202:  # WM_LBUTTONUP
+            self._menu()(None)
+            return 0
         if message == 0x205:  # WM_RBUTTONUP
             self._open_menu()
             return 0
@@ -376,9 +380,9 @@ class _StripWindow:
 
         self._scan_wanted.set()
         scale = self.user32.GetDpiForWindow(taskbar) / 96
-        look = (tuple(devices), bar.height, scale, taskbar_uses_light_theme())
+        look = (tuple(devices), bar.height, scale, taskbar_uses_light_theme(), device_icons.LOW_BATTERY)
         if self._drawn is None or self._drawn[0] != look:
-            self._drawn = (look, make_strip_image(*look))
+            self._drawn = (look, make_strip_image(*look[:4]))
             self._placed = None
         image = self._drawn[1]
         space = self._space

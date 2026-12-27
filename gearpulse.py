@@ -1,8 +1,4 @@
-"""GearPulse: a tiny Bluetooth battery indicator for the Windows taskbar.
-
-There is intentionally no dashboard or normal application window. The app
-shows a small strip beside the Windows notification area and one tray icon.
-"""
+"""GearPulse for Windows. The tray and optional dashboard share one reader."""
 
 from __future__ import annotations
 
@@ -20,6 +16,8 @@ import pystray
 from device_icons import LOW_BATTERY, level_text, make_tray_icon, taskbar_uses_light_theme
 from local_log import log_failure
 from taskbar_strip import TaskbarStrip
+import device_icons
+from pulse import Preferences, Session
 
 
 APP_NAME = "GearPulse"
@@ -147,7 +145,7 @@ async def _connected_ble_devices() -> Dict[str, ConnectedDevice]:
     devices: Dict[str, ConnectedDevice] = {}
 
     async def read(info) -> None:
-        device = await BluetoothLEDevice.from_id_async(info.id)
+        device = await asyncio.wait_for(BluetoothLEDevice.from_id_async(info.id), BLE_READ_SECONDS)
         if device is None:
             return
         with device:
@@ -164,7 +162,19 @@ async def _connected_ble_devices() -> Dict[str, ConnectedDevice]:
         BluetoothConnectionStatus.CONNECTED
     )
     found = await DeviceInformation.find_all_async_aqs_filter(selector)
-    await asyncio.gather(*(read(info) for info in found if info.pairing.is_paired))
+    slots = asyncio.Semaphore(4)
+
+    async def bounded(info):
+        async with slots:
+            if info.pairing.is_paired:
+                await read(info)
+
+    results = await asyncio.gather(*(bounded(info) for info in found), return_exceptions=True)
+    errors = [error for error in results if isinstance(error, Exception)]
+    if errors:
+        if not devices:
+            raise errors[0]
+        log_failure("BLE device unavailable", errors[0])
     return devices
 
 
@@ -513,6 +523,14 @@ class TrayApp:
     """Show devices on the taskbar strip, or as tray icons when that cannot fit."""
 
     def __init__(self) -> None:
+        self.prefs = Preferences()
+        device_icons.LOW_BATTERY = self.prefs.threshold
+        self.session = Session()
+        self.open_panel = threading.Event()
+        if self.prefs.show_at_launch:
+            self.open_panel.set()
+        self.badge = make_tray_icon(None, "app")
+        self.muted = False
         self.icons: Dict[str, pystray.Icon] = {}
         self.lock = threading.RLock()
         self.include_nearby = False
@@ -526,10 +544,11 @@ class TrayApp:
             if stop_requested.is_set() or available == self._strip_available:
                 return
             self._strip_available = available
-            self.update(*self._shown)
+            self._update_icons(*self._shown)
 
     def _menu(self) -> pystray.Menu:
         return pystray.Menu(
+            pystray.MenuItem("Open GearPulse", lambda: self.open_panel.set(), default=True),
             pystray.MenuItem("Refresh all devices", lambda _icon, _item: refresh_requested.set()),
             pystray.MenuItem(
                 "Show nearby BLE devices (discovery only)",
@@ -552,6 +571,7 @@ class TrayApp:
         with self.lock:
             if stop_requested.is_set():
                 return
+            self.session.record(devices)
             self._shown = (devices, status)
             self._update_icons(devices, status)
             self.strip.show(
@@ -615,7 +635,7 @@ class TrayApp:
                 daemon=True,
             ).start()
 
-    def notify_low_battery(self, identifier: str, name: str, level: int, kind: str) -> None:
+    def notify_low_battery(self, identifier: str, name: str, level: int, kind: str) -> bool:
         key = device_icon_key(identifier, kind)
         with self.lock:
             icon = self.icons.get(key) or self.icons.get(_OVERVIEW_ICON)
@@ -623,7 +643,9 @@ class TrayApp:
             try:
                 icon.notify(f"{name}: {level}%", "GearPulse: low battery")
             except Exception:
-                pass
+                return False
+            return True
+        return False
 
     def stop(self) -> None:
         stop_requested.set()
@@ -651,12 +673,14 @@ def refresh_devices(app: TrayApp) -> None:
 
     app.update(devices)
 
+    threshold = getattr(getattr(app, "prefs", None), "threshold", LOW_BATTERY)
     for identifier, (name, level, kind) in devices.items():
         key = device_icon_key(identifier, kind)
-        if level is not None and level <= LOW_BATTERY and key not in warned_devices:
-            app.notify_low_battery(identifier, name, level, kind)
-            warned_devices.add(key)
-        elif level is not None and level > LOW_BATTERY:
+        if (level is not None and level <= threshold and key not in warned_devices
+                and not getattr(app, "muted", False)):
+            if app.notify_low_battery(identifier, name, level, kind) is not False:
+                warned_devices.add(key)
+        elif level is not None and level > threshold:
             warned_devices.discard(key)
 
 
@@ -731,8 +755,15 @@ def main() -> None:
         worker.start()
 
         try:
-            while not stop_requested.wait(0.5):
-                pass
+            while not stop_requested.wait(0.15):
+                if app.open_panel.is_set():
+                    app.open_panel.clear()
+                    try:
+                        from dashboard import Dashboard
+                        panel = Dashboard(app, refresh_requested, stop_requested)
+                        panel.root.mainloop()
+                    except Exception as error:
+                        log_failure("Dashboard", error)
         finally:
             app.stop()
             worker.join(timeout=2)
