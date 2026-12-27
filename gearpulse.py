@@ -18,6 +18,7 @@ from local_log import log_failure
 from taskbar_strip import TaskbarStrip
 import device_icons
 from pulse import Preferences, Session
+from inventory import inventory
 
 
 APP_NAME = "GearPulse"
@@ -140,7 +141,8 @@ async def _connected_ble_devices() -> Dict[str, ConnectedDevice]:
     can open a connection to a stranger's device nearby.
     """
     from winrt.windows.devices.bluetooth import BluetoothConnectionStatus, BluetoothLEDevice
-    from winrt.windows.devices.enumeration import DeviceInformation
+    from winrt.windows.devices.enumeration import DeviceInformation, DeviceInformationKind
+    from winrt.system import unbox_boolean, unbox_string
 
     devices: Dict[str, ConnectedDevice] = {}
 
@@ -161,13 +163,27 @@ async def _connected_ble_devices() -> Dict[str, ConnectedDevice]:
     selector = BluetoothLEDevice.get_device_selector_from_connection_status(
         BluetoothConnectionStatus.CONNECTED
     )
-    found = await DeviceInformation.find_all_async_aqs_filter(selector)
+    # The default kind returns is_paired=False even for paired Xbox controllers.
+    connected_key = "System.Devices.Aep.IsConnected"
+    address_key = "System.Devices.Aep.DeviceAddress"
+    found = await DeviceInformation.find_all_async(
+        selector, [connected_key, "System.Devices.Aep.IsPaired", address_key],
+        DeviceInformationKind.ASSOCIATION_ENDPOINT,
+    )
     slots = asyncio.Semaphore(4)
 
     async def bounded(info):
         async with slots:
-            if info.pairing.is_paired:
-                await read(info)
+            if not info.pairing.is_paired or connected_key not in info.properties:
+                return
+            if not unbox_boolean(info.properties[connected_key]):
+                return
+            # Keep the Windows metadata if the GATT handle cannot be opened.
+            if address_key in info.properties:
+                address = unbox_string(info.properties[address_key]).replace(":", "").upper()
+                if re.fullmatch("[0-9A-F]{12}", address):
+                    devices.setdefault(address, ConnectedDevice(info.name or ""))
+            await read(info)
 
     results = await asyncio.gather(*(bounded(info) for info in found), return_exceptions=True)
     errors = [error for error in results if isinstance(error, Exception)]
@@ -526,6 +542,7 @@ class TrayApp:
         self.prefs = Preferences()
         device_icons.LOW_BATTERY = self.prefs.threshold
         self.session = Session()
+        self.extras = ()
         self.open_panel = threading.Event()
         if self.prefs.show_at_launch:
             self.open_panel.set()
@@ -689,6 +706,15 @@ def background_worker(app: TrayApp) -> None:
     while not stop_requested.is_set():
         try:
             refresh_devices(app)
+            try:
+                extras = asyncio.run(inventory(frozenset(app._shown[0])))
+            except Exception as error:
+                log_failure("Dashboard inventory", error)
+                extras = ()
+            with app.lock:
+                if extras != app.extras:
+                    app.extras = extras
+                    app.session.revision += 1
         except Exception as error:
             log_failure("Background refresh", error)
             # Show a neutral GearPulse status icon rather than keeping stale levels.

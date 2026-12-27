@@ -154,7 +154,7 @@ def _fake_windows(infos, opened):
         ))
 
     modules = {name: types.ModuleType(name) for name in (
-        "winrt", "winrt.windows", "winrt.windows.devices",
+        "winrt", "winrt.system", "winrt.windows", "winrt.windows.devices",
         "winrt.windows.devices.bluetooth",
         "winrt.windows.devices.bluetooth.genericattributeprofile",
         "winrt.windows.devices.enumeration",
@@ -169,9 +169,16 @@ def _fake_windows(infos, opened):
     modules["winrt.windows.devices.bluetooth.genericattributeprofile"].GattCommunicationStatus = (
         SimpleNamespace(SUCCESS="success")
     )
-    modules["winrt.windows.devices.enumeration"].DeviceInformation = SimpleNamespace(
-        find_all_async_aqs_filter=lambda _selector: _answer(infos)
-    )
+    async def find(selector, properties, kind):
+        if kind != "endpoint" or "System.Devices.Aep.IsPaired" not in properties:
+            raise AssertionError("Missing Windows pairing metadata")
+        return infos
+
+    modules["winrt.system"].unbox_boolean = bool
+    modules["winrt.system"].unbox_string = str
+    enumeration = modules["winrt.windows.devices.enumeration"]
+    enumeration.DeviceInformationKind = SimpleNamespace(ASSOCIATION_ENDPOINT="endpoint")
+    enumeration.DeviceInformation = SimpleNamespace(find_all_async=find)
     return patch.dict(sys.modules, modules)
 
 
@@ -179,8 +186,28 @@ class ConnectedBleTests(unittest.TestCase):
     @staticmethod
     def info(identifier, paired):
         return SimpleNamespace(
-            id=identifier, name=identifier.title(), pairing=SimpleNamespace(is_paired=paired)
+            id=identifier, name=identifier.title(), pairing=SimpleNamespace(is_paired=paired),
+            properties={"System.Devices.Aep.IsConnected": True},
         )
+
+    def test_saved_but_disconnected_device_is_never_opened(self):
+        opened = []
+        info = self.info("offline", True)
+        info.properties["System.Devices.Aep.IsConnected"] = False
+        with _fake_windows([info], opened):
+            self.assertEqual(asyncio.run(gearpulse._connected_ble_devices()), {})
+        self.assertEqual(opened, [])
+
+    def test_windows_level_survives_failed_gatt_open(self):
+        opened = []
+        info = self.info("controller", True)
+        info.properties["System.Devices.Aep.DeviceAddress"] = "AC:FD:93:11:22:33"
+        with _fake_windows([info], opened):
+            module = sys.modules["winrt.windows.devices.bluetooth"]
+            module.BluetoothLEDevice.from_id_async = lambda _: _answer(None)
+            found = asyncio.run(gearpulse._connected_ble_devices())
+        nodes = [(r"BTHLE\DEV_" + CONTROLLER, "Controller", 83)]
+        self.assertEqual(gearpulse._join_windows_details(found, nodes)[CONTROLLER][1], 83)
 
     def test_battery_is_read_without_a_scan_and_strangers_stay_out(self):
         opened = []

@@ -1,10 +1,16 @@
-# GearPulse 6.0.0
+# GearPulse 6.0.1
 
 See which Bluetooth device needs charging first, right from the Windows taskbar.
 
 [**Download GearPulse for Windows**](https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest/download/GearPulse.exe)  |  [Release notes and checksums](https://github.com/goksuseyit537-ctrl/GearPulse-/releases/latest)
 
 <img src="assets/dashboard.png" width="660" alt="Example dashboard cards for a headset at 14%, a mouse at 67% and a keyboard at 100%">
+
+## Connection status
+
+The dashboard lists connected Bluetooth devices first. Version 6.0.1 fixes pairing detection for Bluetooth LE devices such as Xbox Wireless Controllers. If a direct battery read fails, GearPulse can still use the Windows battery property.
+
+Below the active cards, **Paired / Not connected** lists saved Bluetooth pairings. **USB audio** identifies attached USB audio devices, including wireless receivers. A plugged-in receiver cannot confirm that its headset is on. These extra rows never count as Bluetooth connections, trigger alerts or display cached percentages.
 
 ## Start here
 

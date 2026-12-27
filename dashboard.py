@@ -124,6 +124,7 @@ class Dashboard:
             devices, status = app._shown
             rows = [(item, session.readings(key)) for key, item in devices.items()]
             updated, nearby = session.updated, app.include_nearby
+            extras = app.extras if not status else ()
         limit = app.prefs.threshold
         rows.sort(key=lambda r: (101 if r[0][1] is None else r[0][1], r[0][0].casefold()))
         low = sum(item[1] is not None and item[1] <= limit for item, _ in rows)
@@ -140,11 +141,19 @@ class Dashboard:
             bitmap = card(item, points, limit).resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
             self.images.append(ImageTk.PhotoImage(bitmap))
             canvas.create_image(0, i * HEIGHT, anchor="nw", image=self.images[-1])
-        if not rows:
+        offset = len(rows) * HEIGHT
+        for name, description in extras:
+            canvas.create_rectangle(0, offset, WIDTH - 2, offset + 54, fill=CARD, outline=EDGE)
+            canvas.create_text(16, offset + 27, anchor="w", text=name[:40] + ("…" if len(name) > 40 else ""),
+                               font=("Segoe UI", -14, "bold"), fill=INK, width=328)
+            canvas.create_text(WIDTH - 16, offset + 27, anchor="e", text=description,
+                               font=("Segoe UI", -13), fill=MUTED)
+            offset += 60
+        if not rows and not extras:
             title = status or ("No devices found" if updated else "Checking Bluetoothâ€¦")
             canvas.create_text(WIDTH // 2, 44, text=title, fill=INK, font=("Segoe UI", -19, "bold"))
             if updated:
                 hint = "Try Refresh or check Bluetooth in Windows Settings." if status else (
                     "Connect a paired Bluetooth device in Windows, then press F5.")
                 canvas.create_text(WIDTH // 2, 80, text=hint, fill=MUTED, font=("Segoe UI", -14))
-        canvas.configure(scrollregion=(0, 0, WIDTH, max(1, len(rows)) * HEIGHT))
+        canvas.configure(scrollregion=(0, 0, WIDTH, max(HEIGHT, offset)))

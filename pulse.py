@@ -9,7 +9,7 @@ from time import monotonic, strftime
 
 from local_log import log_failure
 
-VERSION = "6.0.0"
+VERSION = "6.0.1"
 LIMITS = (10, 15, 20, 25, 30, 40, 50)
 HOUR = 3600
 
