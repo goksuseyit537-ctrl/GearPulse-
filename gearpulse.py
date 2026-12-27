@@ -21,7 +21,7 @@ APP_NAME = "GearPulse"
 REFRESH_SECONDS = 30
 LOW_BATTERY = 20
 
-# Device name -> (battery percentage, detected device type)
+# Normalized Bluetooth identifier -> (display name, battery percentage, device type)
 DeviceMap = Dict[str, Tuple[str, Optional[int], str]]
 
 stop_requested = threading.Event()
