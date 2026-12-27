@@ -67,6 +67,39 @@ class DeviceDisplayTests(unittest.TestCase):
         self.assertIn("no battery value", tooltip)
         self.assertNotIn("None%", tooltip)
 
+    def test_windows_pnp_address_is_extracted(self):
+        self.assertEqual(
+            gearpulse._extract_bluetooth_address(
+                r"BTHLE\\DEV_001122AABBCC\\7&12345&0"
+            ),
+            "001122AABBCC",
+        )
+        self.assertIsNone(
+            gearpulse._extract_bluetooth_address(r"BTHENUM\\{service-guid}")
+        )
+
+    def test_windows_and_ble_results_merge_by_bluetooth_address(self):
+        address = "AABBCCDDEEFF"
+        windows_devices = {address: ("Sony Headphones", None, "headset")}
+        ble_devices = [
+            ("AA:BB:CC:DD:EE:FF", "Sony Headphones", 75),
+            ("11:22:33:44:55:66", "Phone", None),
+        ]
+        with (
+            patch.object(gearpulse.sys, "platform", "win32"),
+            patch.object(gearpulse, "_read_batteries_windows", return_value=windows_devices),
+            patch("ble_scanner.scan_ble_devices_sync", return_value=ble_devices),
+        ):
+            result = gearpulse.read_batteries()
+
+        self.assertEqual(
+            result,
+            {
+                address: ("Sony Headphones", 75, "headset"),
+                "112233445566": ("Phone", None, "phone"),
+            },
+        )
+
     def test_non_windows_platforms_are_not_supported(self):
         with patch.object(gearpulse.sys, "platform", "darwin"):
             with self.assertRaisesRegex(RuntimeError, "Windows only"):
