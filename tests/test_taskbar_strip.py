@@ -58,7 +58,7 @@ class SwitchingTests(unittest.TestCase):
     def setUp(self):
         self.answers = []
         window = taskbar_strip._StripWindow.__new__(taskbar_strip._StripWindow)
-        window.user32 = Mock()
+        window.hwnd, window.user32 = 1, Mock()
         window.user32.GetDpiForWindow.return_value = 96
         window._content = lambda: ([("Headphones", 46, "headset")], "Headphones: 46%")
         window._on_available = self.answers.append
