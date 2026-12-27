@@ -6,6 +6,7 @@ runs quietly in the Windows notification area.
 
 from __future__ import annotations
 
+import re
 import struct
 import sys
 import threading
@@ -17,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 APP_NAME = "GearPulse"
-REFRESH_SECONDS = 120
+REFRESH_SECONDS = 30
 LOW_BATTERY = 20
 
 # Device name -> (battery percentage, detected device type)
@@ -58,8 +59,135 @@ def device_kind(device_name: str, metadata: str = "") -> str:
         return "phone"
     return "other"
 
+
+def _connected_bluetooth_addresses_windows() -> set[str]:
+    """Return addresses Windows currently reports as connected, without scanning."""
+    if sys.platform != "win32":
+        raise RuntimeError("The Windows Bluetooth reader can only run on Windows.")
+
+    import ctypes
+    from ctypes import wintypes
+
+    class RadioParams(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD)]
+
+    class DeviceSearchParams(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("fReturnAuthenticated", wintypes.BOOL),
+            ("fReturnRemembered", wintypes.BOOL),
+            ("fReturnUnknown", wintypes.BOOL),
+            ("fReturnConnected", wintypes.BOOL),
+            ("fIssueInquiry", wintypes.BOOL),
+            ("cTimeoutMultiplier", wintypes.BYTE),
+            ("hRadio", wintypes.HANDLE),
+        ]
+
+    class SystemTime(ctypes.Structure):
+        _fields_ = [("values", wintypes.WORD * 8)]
+
+    class BluetoothDeviceInfo(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("Address", ctypes.c_ulonglong),
+            ("ulClassofDevice", wintypes.DWORD),
+            ("fConnected", wintypes.BOOL),
+            ("fRemembered", wintypes.BOOL),
+            ("fAuthenticated", wintypes.BOOL),
+            ("stLastSeen", SystemTime),
+            ("stLastUsed", SystemTime),
+        ]
+
+    bluetooth = ctypes.WinDLL("BluetoothAPIs", use_last_error=True)
+    bluetooth.BluetoothFindFirstRadio.argtypes = [
+        ctypes.POINTER(RadioParams), ctypes.POINTER(wintypes.HANDLE),
+    ]
+    bluetooth.BluetoothFindFirstRadio.restype = wintypes.HANDLE
+    bluetooth.BluetoothFindNextRadio.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(wintypes.HANDLE),
+    ]
+    bluetooth.BluetoothFindNextRadio.restype = wintypes.BOOL
+    bluetooth.BluetoothFindRadioClose.argtypes = [wintypes.HANDLE]
+    bluetooth.BluetoothFindRadioClose.restype = wintypes.BOOL
+    bluetooth.BluetoothFindFirstDevice.argtypes = [
+        ctypes.POINTER(DeviceSearchParams), ctypes.POINTER(BluetoothDeviceInfo),
+    ]
+    bluetooth.BluetoothFindFirstDevice.restype = wintypes.HANDLE
+    bluetooth.BluetoothFindNextDevice.argtypes = [
+        wintypes.HANDLE, ctypes.POINTER(BluetoothDeviceInfo),
+    ]
+    bluetooth.BluetoothFindNextDevice.restype = wintypes.BOOL
+    bluetooth.BluetoothFindDeviceClose.argtypes = [wintypes.HANDLE]
+    bluetooth.BluetoothFindDeviceClose.restype = wintypes.BOOL
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    radio_params = RadioParams(ctypes.sizeof(RadioParams))
+    radio = wintypes.HANDLE()
+    radio_search = bluetooth.BluetoothFindFirstRadio(
+        ctypes.byref(radio_params), ctypes.byref(radio),
+    )
+    if not radio_search:
+        return set()
+
+    addresses: set[str] = set()
+    try:
+        while radio.value:
+            search_params = DeviceSearchParams(
+                ctypes.sizeof(DeviceSearchParams),
+                False,
+                False,
+                False,
+                True,
+                False,
+                0,
+                radio,
+            )
+            device_info = BluetoothDeviceInfo()
+            device_info.dwSize = ctypes.sizeof(BluetoothDeviceInfo)
+            device_search = bluetooth.BluetoothFindFirstDevice(
+                ctypes.byref(search_params), ctypes.byref(device_info),
+            )
+            if device_search:
+                try:
+                    while True:
+                        if device_info.fConnected:
+                            addresses.add(f"{device_info.Address:012X}")
+                        device_info.dwSize = ctypes.sizeof(BluetoothDeviceInfo)
+                        if not bluetooth.BluetoothFindNextDevice(
+                            device_search, ctypes.byref(device_info),
+                        ):
+                            break
+                finally:
+                    bluetooth.BluetoothFindDeviceClose(device_search)
+
+            next_radio = wintypes.HANDLE()
+            if not bluetooth.BluetoothFindNextRadio(
+                radio_search, ctypes.byref(next_radio),
+            ):
+                kernel32.CloseHandle(radio)
+                radio = next_radio
+                break
+            kernel32.CloseHandle(radio)
+            radio = next_radio
+    finally:
+        if radio.value:
+            kernel32.CloseHandle(radio)
+        bluetooth.BluetoothFindRadioClose(radio_search)
+
+    return addresses
+
+
+def _is_connected_bluetooth_device(device_id: str, addresses: set[str]) -> bool:
+    """Match a Bluetooth PnP node to an address Windows reports as connected."""
+    match = re.search(r"DEV_([0-9A-F]{12})", device_id, re.IGNORECASE)
+    return bool(match and match.group(1).upper() in addresses)
+
+
 def _read_batteries_windows() -> DeviceMap:
-    """Read battery properties using the Windows Configuration Manager API."""
+    """Read properties for connected Bluetooth devices using Windows APIs."""
     if sys.platform != "win32":
         raise RuntimeError("The Windows Bluetooth reader can only run on Windows.")
 
@@ -96,6 +224,14 @@ def _read_batteries_windows() -> DeviceMap:
         dword_pointer, wintypes.LPCWSTR, wintypes.DWORD,
     ]
     cfg.CM_Locate_DevNodeW.restype = wintypes.DWORD
+    cfg.CM_Get_Parent.argtypes = [
+        dword_pointer, wintypes.DWORD, wintypes.DWORD,
+    ]
+    cfg.CM_Get_Parent.restype = wintypes.DWORD
+    cfg.CM_Get_Device_IDW.argtypes = [
+        wintypes.DWORD, wintypes.LPWSTR, wintypes.ULONG, wintypes.DWORD,
+    ]
+    cfg.CM_Get_Device_IDW.restype = wintypes.DWORD
     cfg.CM_Get_DevNode_PropertyW.argtypes = [
         wintypes.DWORD,
         ctypes.POINTER(PropertyKey),
@@ -138,23 +274,36 @@ def _read_batteries_windows() -> DeviceMap:
         return buffer.raw[:buffer_size.value], property_type.value
 
     devices: DeviceMap = {}
-    for device_id in device_ids[:required_chars.value].split("\0"):
-        # The Configuration Manager list above contains all present device
-        # nodes. Restrict it to Bluetooth nodes so unrelated USB/system devices
-        # are not incorrectly shown as Bluetooth discoveries.
-        if not device_id.upper().startswith(("BTHENUM\\", "BTHLE\\", "BTH\\")):
-            continue
+    connected_addresses = _connected_bluetooth_addresses_windows()
 
-        # Windows does not expose every headset battery on a BTH* instance.
-        # Some vendors publish it on a related System/SWD device node instead.
-        # Read the battery property from all present nodes and keep only nodes
-        # that actually expose a valid 0-100 battery value.
-        if not device_id:
+    def node_is_connected(node: int, device_id: str) -> bool:
+        # Bluetooth service nodes may be children of the address-bearing node.
+        for _ in range(8):
+            if _is_connected_bluetooth_device(device_id, connected_addresses):
+                return True
+            parent = wintypes.DWORD(0)
+            if cfg.CM_Get_Parent(ctypes.byref(parent), node, 0) != 0:
+                return False
+            node = parent.value
+            parent_id = ctypes.create_unicode_buffer(512)
+            if cfg.CM_Get_Device_IDW(
+                node, parent_id, len(parent_id), 0,
+            ) != 0:
+                return False
+            device_id = parent_id.value
+        return False
+
+    for device_id in device_ids[:required_chars.value].split("\0"):
+        # Configuration Manager includes present but disconnected paired devices.
+        # Match Bluetooth PnP nodes against Windows' live connection state.
+        if not device_id.upper().startswith(("BTHENUM\\", "BTHLE\\", "BTH\\")):
             continue
 
         node = wintypes.DWORD(0)
         result = cfg.CM_Locate_DevNodeW(ctypes.byref(node), device_id, 0)
         if result != 0:
+            continue
+        if not node_is_connected(node.value, device_id):
             continue
 
         # Keep every present device, even when Windows does not publish a
@@ -213,7 +362,10 @@ def battery_color(level: int) -> tuple[int, int, int, int]:
 def _load_font(size: int) -> ImageFont.ImageFont:
     """Load a bold system font without adding a separate font dependency."""
     candidates = (
+        "C:/Windows/Fonts/arialnb.ttf",
         "C:/Windows/Fonts/arialbd.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf",
+        "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Bold.otf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     )
     for path in candidates:
@@ -228,7 +380,7 @@ def _load_font(size: int) -> ImageFont.ImageFont:
 
 
 def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
-    """Render a crisp 64px tray icon using 4x supersampling."""
+    """Render a device glyph above a prominent percentage in a 64px tray icon."""
     scale = 4
     image = Image.new("RGBA", (64 * scale, 64 * scale), (0, 0, 0, 0))
     draw = ImageDraw.Draw(image)
@@ -238,47 +390,49 @@ def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
     dark = (15, 23, 42, 255)
     p = lambda n: n * scale
 
-    if kind == "controller":
-        draw.rounded_rectangle((p(5), p(12), p(59), p(45)), radius=p(12), fill=dark, outline=white, width=p(3))
-        draw.rounded_rectangle((p(12), p(24), p(28), p(28)), radius=p(2), fill=white)
-        draw.rounded_rectangle((p(18), p(18), p(22), p(34)), radius=p(2), fill=white)
-        draw.ellipse((p(39), p(21), p(46), p(28)), fill=color)
-        draw.ellipse((p(48), p(30), p(55), p(37)), fill=color)
-    elif kind == "headset":
-        draw.arc((p(10), p(3), p(54), p(52)), start=180, end=360, fill=white, width=p(5))
-        draw.rounded_rectangle((p(5), p(27), p(17), p(49)), radius=p(4), fill=color, outline=white, width=p(2))
-        draw.rounded_rectangle((p(47), p(27), p(59), p(49)), radius=p(4), fill=color, outline=white, width=p(2))
-    else:
-        draw.rounded_rectangle((p(5), p(13), p(55), p(47)), radius=p(7), fill=dark, outline=white, width=p(3))
-        draw.rounded_rectangle((p(56), p(23), p(62), p(37)), radius=p(2), fill=white)
-        left, top, bottom, right = p(11), p(19), p(41), p(49)
-        draw.rounded_rectangle((left, top, right, bottom), radius=p(3), fill=(51, 65, 85, 255))
-        if level is not None:
-            fill_right = left + int((right - left) * max(0, min(100, int(level))) / 100)
-            if fill_right > left:
-                draw.rounded_rectangle((left, top, fill_right, bottom), radius=p(3), fill=color)
+    draw.rounded_rectangle(
+        (p(3), p(3), p(57), p(53)),
+        radius=p(11),
+        fill=dark,
+        outline=color,
+        width=p(3),
+    )
+    draw.rounded_rectangle((p(56), p(18), p(62), p(38)), radius=p(2), fill=color)
 
-    # A separate charge bar stays recognizable even in the 16px taskbar icon.
-    draw.rounded_rectangle((p(10), p(53), p(54), p(61)), radius=p(3), fill=(51, 65, 85, 255))
-    if level is None:
-        draw.rounded_rectangle((p(27), p(54), p(37), p(60)), radius=p(2), fill=color)
+    if kind == "headset":
+        draw.arc((p(22), p(3), p(42), p(22)), start=180, end=360, fill=white, width=p(3))
+        draw.rounded_rectangle((p(19), p(12), p(25), p(21)), radius=p(2), fill=color, outline=white, width=p(1))
+        draw.rounded_rectangle((p(39), p(12), p(45), p(21)), radius=p(2), fill=color, outline=white, width=p(1))
+    elif kind == "controller":
+        draw.rounded_rectangle((p(18), p(7), p(46), p(20)), radius=p(5), fill=dark, outline=white, width=p(2))
+        draw.rounded_rectangle((p(21), p(12), p(27), p(14)), radius=p(1), fill=white)
+        draw.rounded_rectangle((p(23), p(10), p(25), p(16)), radius=p(1), fill=white)
+        draw.ellipse((p(33), p(10), p(37), p(14)), fill=color)
+        draw.ellipse((p(39), p(14), p(43), p(18)), fill=color)
+    elif kind == "phone":
+        draw.rounded_rectangle((p(24), p(4), p(40), p(22)), radius=p(3), fill=(51, 65, 85, 255), outline=white, width=p(2))
+        draw.rounded_rectangle((p(27), p(7), p(37), p(18)), radius=p(2), fill=color)
+        draw.ellipse((p(31), p(19), p(33), p(21)), fill=white)
     else:
-        right = p(10) + int(p(44) * max(0, min(100, int(level))) / 100)
-        if right > p(10):
-            draw.rounded_rectangle((p(10), p(53), right, p(61)), radius=p(3), fill=color)
+        draw.line(
+            ((p(32), p(4)), (p(32), p(22)), (p(41), p(17)), (p(32), p(13)), (p(41), p(9)), (p(32), p(4))),
+            fill=white,
+            width=p(3),
+            joint="curve",
+        )
 
     if level is not None:
         value = str(max(0, min(100, int(level))))
-        font_size = 30
+        font_size = 42
         font = _load_font(font_size * scale)
         while font_size > 16:
             bounds = draw.textbbox((0, 0), value, font=font, stroke_width=p(1))
-            if bounds[2] - bounds[0] <= p(52) and bounds[3] - bounds[1] <= p(28):
+            if bounds[2] - bounds[0] <= p(50) and bounds[3] - bounds[1] <= p(30):
                 break
             font_size -= 1
             font = _load_font(font_size * scale)
         draw.text(
-            (p(32), p(30)),
+            (p(30), p(38)),
             value,
             font=font,
             fill=white,
@@ -286,6 +440,15 @@ def make_device_icon(level: Optional[int], kind: str) -> Image.Image:
             stroke_width=p(1),
             stroke_fill=dark,
         )
+
+    # The charge bar supplements the number with a quick color-coded cue.
+    draw.rounded_rectangle((p(7), p(55), p(57), p(62)), radius=p(3), fill=(51, 65, 85, 255))
+    if level is None:
+        draw.rounded_rectangle((p(26), p(56), p(38), p(61)), radius=p(2), fill=color)
+    else:
+        right = p(7) + int(p(50) * max(0, min(100, int(level))) / 100)
+        if right > p(7):
+            draw.rounded_rectangle((p(7), p(55), right, p(62)), radius=p(3), fill=color)
 
     return image.resize((64, 64), Image.Resampling.LANCZOS)
 
@@ -325,7 +488,7 @@ class TrayApp:
         if status:
             desired["__status__"] = (status, None, "other")
         elif not devices:
-            desired["__status__"] = ("No battery data found", None, "other")
+            desired["__status__"] = ("No connected Bluetooth devices", None, "other")
         else:
             count = len(devices)
             battery_count = sum(level is not None for level, _kind in devices.values())

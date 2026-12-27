@@ -18,6 +18,40 @@ class DeviceDisplayTests(unittest.TestCase):
         self.assertEqual(gearpulse.battery_color(50), (245, 158, 11, 255))
         self.assertEqual(gearpulse.battery_color(20), (239, 68, 68, 255))
 
+    def test_battery_percentage_is_legible_at_tray_size(self):
+        for level in (9, 10, 75, 100):
+            with self.subTest(level=level):
+                icon = gearpulse.make_device_icon(level, "phone").resize((16, 16))
+                pixels = icon.load()
+                visible_number_pixels = sum(
+                    1
+                    for x in range(icon.width)
+                    for y in range(6, 14)
+                    if pixels[x, y][3] > 200 and min(pixels[x, y][:3]) > 170
+                )
+                self.assertGreater(visible_number_pixels, 8)
+
+    def test_only_device_ids_matching_connected_addresses_are_included(self):
+        connected = {"001122AABBCC"}
+        self.assertTrue(
+            gearpulse._is_connected_bluetooth_device(
+                r"BTHLE\DEV_001122AABBCC\7&12345&0&BLUETOOTHDEVICE_001122AABBCC",
+                connected,
+            )
+        )
+        self.assertFalse(
+            gearpulse._is_connected_bluetooth_device(
+                r"BTHENUM\DEV_FFEEDDCCBBAA\7&54321&0&BLUETOOTHDEVICE_FFEEDDCCBBAA",
+                connected,
+            )
+        )
+        self.assertFalse(
+            gearpulse._is_connected_bluetooth_device(
+                r"BTHENUM\{0000110b-0000-1000-8000-00805f9b34fb}\7&54321",
+                connected,
+            )
+        )
+
     def test_missing_battery_is_explained_in_tooltip(self):
         tooltip = gearpulse.format_device_tooltip("My phone", None, "phone")
         self.assertIn("My phone", tooltip)
