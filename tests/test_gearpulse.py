@@ -70,12 +70,12 @@ class DeviceDisplayTests(unittest.TestCase):
     def test_windows_pnp_address_is_extracted(self):
         self.assertEqual(
             gearpulse._extract_bluetooth_address(
-                r"BTHLE\\DEV_001122AABBCC\\7&12345&0"
+                r"BTHLE\DEV_001122AABBCC\7&12345&0"
             ),
             "001122AABBCC",
         )
         self.assertIsNone(
-            gearpulse._extract_bluetooth_address(r"BTHENUM\\{service-guid}")
+            gearpulse._extract_bluetooth_address(r"BTHENUM\{service-guid}")
         )
 
     def test_windows_and_ble_results_merge_by_bluetooth_address(self):
